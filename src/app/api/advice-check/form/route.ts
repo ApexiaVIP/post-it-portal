@@ -5,7 +5,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "@vercel/postgres";
 import { requireAdviceCheck } from "@/lib/advice/db";
-import { canUseForms, keepDays } from "@/lib/factfind/db";
+import { canUseForms, formsOpen } from "@/lib/factfind/db";
 import { CURRENT_SHEET } from "@/lib/factfind";
 import { summarise, type AdviceCheckResult } from "@/lib/advice/shared";
 
@@ -35,7 +35,7 @@ export async function GET() {
   );
   return NextResponse.json({
     allowed: true,
-    sellers_open: keepDays() !== null,
+    sellers_open: formsOpen(),
     forms: r.rows.map(({ check_result, ...f }) => ({ ...f, summary: f.check_status === "done" ? summarise(check_result) : null })),
   });
 }

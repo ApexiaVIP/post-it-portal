@@ -1,24 +1,29 @@
 /**
  * Fact Find forms: who can use them, loading and clearing (Jimmy, 24 Nov 2026).
  *
- * The forms hold clients' health and money details, so a form's answers are
- * cleared a set time after its last change: 365 days (Jimmy, 24 Nov 2026,
- * until Guy says otherwise). FACT_FIND_KEEP_DAYS on Vercel overrides it, and
- * 0 closes the form to the sellers again.
+ * The forms hold clients' health and money details. Guy said to keep them
+ * for good (27 Nov 2026), as the paper sheets are, so nothing is cleared.
+ * FACT_FIND_KEEP_DAYS on Vercel sets a number of days to clear them after
+ * instead, and 0 closes the form to the sellers again.
  */
 import { sql } from "@vercel/postgres";
 import type { AdviceUser } from "@/lib/advice/db";
 import type { CaseType } from "@/lib/qa/shared";
 import type { Data } from "./types";
 
-const KEEP_DAYS = 365;
-
+/** Days after its last change that a form's answers are cleared, or null to keep them for good. */
 export function keepDays(): number | null {
-  const n = Number(process.env.FACT_FIND_KEEP_DAYS ?? KEEP_DAYS);
+  const raw = process.env.FACT_FIND_KEEP_DAYS?.trim();
+  if (!raw) return null;
+  const n = Number(raw);
   return Number.isInteger(n) && n > 0 ? n : null;
 }
+/** Whether the online form is open to the sellers (FACT_FIND_KEEP_DAYS=0 closes it). */
+export function formsOpen(): boolean {
+  return process.env.FACT_FIND_KEEP_DAYS?.trim() !== "0";
+}
 export function canUseForms(u: AdviceUser): boolean {
-  return u.reviewer || keepDays() !== null;
+  return u.reviewer || formsOpen();
 }
 
 export interface FormRow {
