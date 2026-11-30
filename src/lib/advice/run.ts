@@ -170,7 +170,8 @@ async function readSheet(c: CheckRow, client: ReturnType<typeof ukClaude>, model
   // in is scrubbed in case a surname or date of birth got through.
   const joined = parts.join("\n\n");
   const text = c.fact_find_id ? joined : scrubSheet(joined, c.fact_find_date, blankSheet);
-  await sql`UPDATE advice_checks SET sheet_text = ${text} WHERE id = ${c.id}`;
+  const typed = c.fact_find_id || !c.sheet_typed ? c.sheet_typed : scrubSheet(c.sheet_typed, c.fact_find_date, blankSheet);
+  await sql`UPDATE advice_checks SET sheet_text = ${text}, sheet_typed = ${typed} WHERE id = ${c.id}`;
   await sql`DELETE FROM advice_check_pages WHERE check_id = ${c.id}`;
   return text;
 }
