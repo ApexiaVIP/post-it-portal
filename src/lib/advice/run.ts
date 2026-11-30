@@ -18,6 +18,7 @@ import { requireUk, ukClaude } from "@/lib/qa/uk";
 import { runCheck, describeError } from "@/lib/qa/analyse";
 import { markQaBusy } from "@/lib/qa/busy";
 import type { CaseType } from "@/lib/qa/shared";
+import { scrubSheet } from "./scrub";
 import { SheetOutput, AdviceCheckOutput } from "./schemas";
 import { loadAdviceStandards } from "./standards";
 import { purgeOldForms } from "@/lib/factfind/db";
@@ -95,6 +96,7 @@ function readTask(factFindDate: string): string {
   return `Write out everything the adviser filled in on these pages, in the order of the sheet, section by section, each answer with the question or field it answers:
 - Give answers as written, keeping the client's own words in quotation marks where the adviser wrote them that way. Copy figures exactly, with £ signs and frequencies as written.
 - Show a ticked or circled option as the option chosen (for example "Smoker: No"). Where a tick box that matters is left empty, say so (for example "Client told the recommendation may be affected: not ticked").
+- Count a box as ticked, or an option as circled, only where the mark is clearly inside that box or around that option. Where neither Yes nor No is marked, write "(blank)": never work out an answer from the rest of the sheet or the product sold. Where a mark sits between two options, across both, or beside a box rather than in it, give your best reading followed by [unclear].
 - The policy pages (Policy 1, Policy 2, Policy 3) are the adviser's recommendation, so take most care there. Write out each policy separately and, within it, Life 1 (the left column) and Life 2 (the right column) separately: the type chosen, indexed, decreasing or level, the term, sum assured, premium and extras, then the reasons and whether premiums are guaranteed or reviewable. Keep each figure with its own policy and life, and include anything written beside a box, such as trust, joint or single life. For a policy left empty write its name and "(blank)". If a policy page isn't among the uploads, write its name and "(page not uploaded)".
 - Write "(blank)" for a field or section left empty. Leave out the sheet's printed guidance: only the fields and what was written in them.
 - Leave these out and write [left out] in their place: surnames, full dates of birth (give the age instead where it is written or can be worked out from the date of the call), addresses and postcodes, phone numbers, email addresses, policy or plan numbers, and bank or card details. First names and ages stay.
@@ -164,7 +166,10 @@ async function readSheet(c: CheckRow, client: ReturnType<typeof ukClaude>, model
   }
   if (c.sheet_typed?.trim()) parts.push(`${c.fact_find_id ? "COMPLETED ON THE ONLINE FORM" : "TYPED BY THE ADVISER"}\n\n${c.sheet_typed.trim()}`);
   if (parts.length === 0) throw new Error("There is no sheet to check: upload the pages or type it in.");
-  const text = parts.join("\n\n");
+  // The online form holds first names and ages only; anything read or typed
+  // in is scrubbed in case a surname or date of birth got through.
+  const joined = parts.join("\n\n");
+  const text = c.fact_find_id ? joined : scrubSheet(joined, c.fact_find_date, blankSheet);
   await sql`UPDATE advice_checks SET sheet_text = ${text} WHERE id = ${c.id}`;
   await sql`DELETE FROM advice_check_pages WHERE check_id = ${c.id}`;
   return text;
