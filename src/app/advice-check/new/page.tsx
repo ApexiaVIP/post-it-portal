@@ -78,6 +78,11 @@ function NewCheckForm() {
     setFiles((f) => [...f, ...picked].slice(0, 20));
   }
 
+  // A repeat with new photos and the last reading left as it was: the photos
+  // replace it. Sent as well, the sheet was checked twice and the old reading
+  // contradicted the new one (Hayder, 1 Dec 2026).
+  const replacing = !!prev && files.length > 0 && typed.trim() === (prev.sheet_text ?? "").trim();
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -87,7 +92,7 @@ function NewCheckForm() {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         client_label: client, case_type: caseType, fact_find_date: date, recommendation: rec,
-        presented, notes_anyway: notesAnyway, sheet_typed: typed, previous_id: prev?.id ?? null,
+        presented, notes_anyway: notesAnyway, sheet_typed: replacing ? "" : typed, previous_id: prev?.id ?? null,
         adviser_id: reviewer && !prev ? Number(adviserId) || null : undefined,
       }),
     });
@@ -184,9 +189,17 @@ function NewCheckForm() {
             </ul>
           )}
           <label className="mt-3 block text-sm" htmlFor="typed">
-            {prev ? "The sheet as the last check read it. Add what the client told you:" : "Or type or paste it instead (or as well):"}
+            {prev
+              ? "The sheet as the last check read it. This is where what the client told you goes: change any line that is wrong (for example a tick read as Yes) and add the rest on the line it belongs to."
+              : "Or type or paste it instead (or as well):"}
           </label>
           <textarea id="typed" rows={prev ? 14 : 5} value={typed} onChange={(e) => setTyped(e.target.value)} className={`${field} font-mono text-xs`} />
+          {replacing && (
+            <p className="mt-1 text-xs text-teal-800">Your new photos replace the last reading, so this box won&apos;t be sent. Change anything in it first if you want it kept as well.</p>
+          )}
+          {prev && files.length > 0 && !replacing && typed.trim() && (
+            <p className="mt-1 text-xs text-amber-800">This box and your new photos will both be read. If the photos show the whole updated sheet, clear the box.</p>
+          )}
           {prev && typed && (
             <button type="button" onClick={() => setTyped("")} className="mt-1 text-xs text-teal-800 underline">
               Clear it (if you&apos;re uploading photos of the whole updated sheet)
@@ -196,6 +209,9 @@ function NewCheckForm() {
 
         <div>
           <label className="text-sm font-semibold" htmlFor="rec">Your recommendation and reasons</label>
+          {prev && (
+            <p className="text-xs font-semibold text-amber-800">Only your recommendation goes here. Anything the client told you goes in the sheet box above, or it won&apos;t clear a red line.</p>
+          )}
           <p className="text-xs text-slate-600">Leave this empty if pages 7 to 9 are filled in and easy to read. Use it for what they have no box for (trust, joint or single life, a fourth policy), or if your writing won&apos;t scan clearly.</p>
           <textarea id="rec" rows={3} maxLength={6000} value={rec} onChange={(e) => setRec(e.target.value)} className={field} />
         </div>
