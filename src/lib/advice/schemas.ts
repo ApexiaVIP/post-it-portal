@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import {
-  SCENARIO_ROWS, VERDICTS, FITS, GAP_ITEMS, GAP_STATUS, RED_LINE_KINDS, JUSTIFICATION_KEYS,
+  SCENARIO_ROWS, VERDICTS, FITS, GAP_ITEMS, GAP_STATUS, RED_LINE_KINDS, JUSTIFICATION_KEYS, FROM_CALL_KINDS,
 } from "./shared";
 import { HUB_NEEDS, HUB_NOTE_HOLDS, NEED_OUTCOMES, PROVIDER_REASONS, REPLACE_LOSSES, REPLACE_REASONS } from "./concert-hub";
 
@@ -53,6 +53,12 @@ export const AdviceCheckOutput = z.object({
     statement: z.string().describe("The fact about the client the adviser gave that isn't on the sheet"),
     note: z.string().describe("What the adviser should do: confirm it was said on the recorded call, add it to the sheet and run the check again"),
   })),
+  from_call: z.array(z.object({
+    kind: z.enum(FROM_CALL_KINDS).describe("ADD: the call shows it and the sheet leaves it out. CORRECT: the sheet records it differently from the call, or couldn't be read and the call settles it"),
+    items: z.array(z.enum(GAP_ITEMS)).describe("The gap check items it bears on. Empty if none"),
+    what: z.string().describe("What to write on the sheet, in the client's words where they matter. For CORRECT, what the sheet has and what the call shows. 30 words at most"),
+    at: z.string().describe("Where on the call, e.g. Call 1 at 00:12:34"),
+  })).describe("Only when the sale's call transcripts are given: what the adviser has to add to or correct on the sheet from the call, most important first. Empty when no transcripts are given."),
   documents_differ: z.array(z.string()).describe("Where the documents differ, or Openwork's stated expectation goes beyond the written framework, as it bears on this case. Empty if none."),
   justification: z.array(z.object({
     key: z.enum(JUSTIFICATION_KEYS),

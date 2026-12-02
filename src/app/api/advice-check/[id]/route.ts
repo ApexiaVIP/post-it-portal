@@ -7,7 +7,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "@vercel/postgres";
 import { requireAdviceCheck, getCheck, canSee } from "@/lib/advice/db";
-import { expireStaleChecks } from "@/lib/advice/run";
+import { expireStaleChecks, readyCalls, checkCall } from "@/lib/advice/run";
 import { runCostUsd } from "@/lib/qa/cost";
 import type { AdviceCheckResult } from "@/lib/advice/shared";
 import type { StatementsRunResult } from "@/lib/qa/schemas";
@@ -38,12 +38,16 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
          ORDER BY started_at DESC LIMIT 1`).rows[0] ?? null
     : null;
 
+  // The sale's transcribed calls, so the check can be run again with them.
+  const calls = c.qa_case_id ? (await readyCalls(c.qa_case_id, false)).map(checkCall) : [];
+
   const { usage, standards, ...check } = c;
   return NextResponse.json({
     check,
     pages: pages.rows[0]?.n ?? 0,
     previous: prev ? { id: prev.id, created_at: prev.created_at, gaps: prev.result?.gaps ?? [] } : null,
     next_id: next.rows[0]?.id ?? null,
+    calls_ready: calls,
     against_calls: stmts && (stmts.status !== "done" || stmts.result?.from_check === c.id) ? stmts : null,
     me: { reviewer: u.reviewer },
     ...(u.reviewer ? { cost_usd: runCostUsd(usage), standards } : {}),

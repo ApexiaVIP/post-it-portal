@@ -84,6 +84,26 @@ export const RED_LINE_KIND_LABEL: Record<RedLineKind, string> = {
 };
 
 /**
+ * With the sale's call (Poz, 2 Dec 2026): what the call shows that the sheet
+ * leaves out, or shows differently, for the seller to put on the sheet.
+ */
+export const FROM_CALL_KINDS = ["ADD", "CORRECT"] as const;
+export type FromCallKind = (typeof FROM_CALL_KINDS)[number];
+export const FROM_CALL_LABEL: Record<FromCallKind, string> = {
+  ADD: "Add to the sheet",
+  CORRECT: "Correct the sheet",
+};
+
+/** A call the check read, as saved on the result. */
+export interface CheckCall {
+  id: number;
+  call_number: number;
+  call_type: string;
+  call_date: string | null;
+  minutes: number;
+}
+
+/**
  * A two call case is checked before the advice call (can we advise, and the
  * red lines) and again after it, for the Concert Hub page and justification.
  * A one call case has had its advice, so it gets everything at once.
@@ -132,6 +152,10 @@ export interface AdviceCheckResult {
   red_lines: { action: string; kind: RedLineKind; items: GapItem[]; uncovered?: boolean }[];
   questions: string[];
   not_on_sheet: { statement: string; note: string }[];
+  /** Only on a check that read the sale's call. */
+  from_call?: { kind: FromCallKind; items: GapItem[]; what: string; at: string }[];
+  /** The calls the check read, if any. */
+  calls?: CheckCall[];
   documents_differ: string[];
   justification: { key: JustificationKey; text: string; cites: string }[];
   /** Part 3, after the advice call. */
@@ -144,7 +168,7 @@ export type CheckStatus = "draft" | "running" | "done" | "failed";
 /** Guy's closing line, added to every check by the portal. */
 export const CLOSING_LINE = "This is a checking and drafting aid. The adviser is responsible for the advice and the record. Standards: ICOB SAF (current version), Openwork's feedback to TopQuote of 17th to 20th November 2026, ICOBS 5.3 and the Consumer Duty. Where the retired couple row applies, speak to Guy before recommending term cover.";
 
-export type Readiness = "doesnt_fit" | "speak_to_guy" | "no_recommendation" | "unclear" | "red_lines" | "missing" | "confirm" | "ready";
+export type Readiness = "doesnt_fit" | "speak_to_guy" | "no_recommendation" | "unclear" | "red_lines" | "missing" | "from_call" | "confirm" | "ready";
 
 export interface CheckSummary {
   readiness: Readiness;
@@ -156,6 +180,8 @@ export interface CheckSummary {
   missing: number;
   declined: number;
   notOnSheet: number;
+  /** From the call, to add to or correct on the sheet. */
+  fromCall: number;
   label: string;
 }
 
@@ -168,6 +194,7 @@ export function summarise(r: AdviceCheckResult | null | undefined): CheckSummary
   const smaller = r.gaps.filter((g) => g.status === "MISSING" && !covered.has(g.item)).length;
   const declined = r.gaps.filter((g) => g.status === "CLIENT_DECLINED").length;
   const notOnSheet = (r.not_on_sheet ?? []).length;
+  const fromCall = (r.from_call ?? []).length;
   const onPage = hubGaps(r.hub);
   const gaps = smaller + onPage;
   const readiness: Readiness =
@@ -177,6 +204,7 @@ export function summarise(r: AdviceCheckResult | null | undefined): CheckSummary
     : redLines > 0 ? "red_lines"
     : r.part0.fit?.result === "CANNOT_TELL" ? "unclear"
     : missing > 0 || onPage > 0 ? "missing"
+    : fromCall > 0 ? "from_call"
     : notOnSheet > 0 ? "confirm"
     : "ready";
   const label =
@@ -186,9 +214,10 @@ export function summarise(r: AdviceCheckResult | null | undefined): CheckSummary
     : readiness === "unclear" ? "Recommendation not clear"
     : readiness === "red_lines" ? `${redLines} red line${redLines === 1 ? "" : "s"}`
     : readiness === "missing" ? `No red lines, ${gaps} smaller gap${gaps === 1 ? "" : "s"}`
+    : readiness === "from_call" ? `No red lines, ${fromCall} point${fromCall === 1 ? "" : "s"} from the call for the sheet`
     : readiness === "confirm" ? `Confirm ${notOnSheet} point${notOnSheet === 1 ? "" : "s"}`
     : r.stage === "before_advice" ? "Ready for the advice call" : "Ready";
-  return { readiness, redLines, smaller, onPage, missing, declined, notOnSheet, label };
+  return { readiness, redLines, smaller, onPage, missing, declined, notOnSheet, fromCall, label };
 }
 
 export const READINESS_STYLE: Record<Readiness, string> = {
@@ -198,6 +227,7 @@ export const READINESS_STYLE: Record<Readiness, string> = {
   unclear: "bg-amber-100 text-amber-900",
   red_lines: "bg-red-100 text-red-800",
   missing: "bg-amber-100 text-amber-900",
+  from_call: "bg-amber-100 text-amber-900",
   confirm: "bg-amber-100 text-amber-900",
   ready: "bg-emerald-100 text-emerald-800",
 };

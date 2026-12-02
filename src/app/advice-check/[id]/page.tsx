@@ -13,8 +13,8 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
   CLOSING_LINE, GAP_ITEMS, GAP_LABEL, GAP_STATUS_LABEL, JUSTIFICATION_HEADING, JUSTIFICATION_KEYS,
-  READINESS_STYLE, RED_LINE_KIND_LABEL, SCENARIO_LABEL, VERDICT_LABEL, justificationText, summarise, unreadable,
-  type AdviceCheckResult, type GapItem, type GapStatus,
+  READINESS_STYLE, RED_LINE_KIND_LABEL, SCENARIO_LABEL, VERDICT_LABEL, FROM_CALL_LABEL, justificationText, summarise, unreadable,
+  type AdviceCheckResult, type CheckCall, type GapItem, type GapStatus,
 } from "@/lib/advice/shared";
 import { hubFilled } from "@/lib/advice/concert-hub";
 import { ConcertHubPage } from "@/components/concert-hub-page";
@@ -48,6 +48,8 @@ interface Detail {
   pages: number;
   previous: { id: number; created_at: string; gaps: { item: GapItem; status: GapStatus }[] } | null;
   next_id: number | null;
+  /** The linked sale's transcribed calls. */
+  calls_ready: CheckCall[];
   against_calls: { id: number; status: string; result: StatementsRunResult | null; error: string | null; finished_at: string | null } | null;
   me: { reviewer: boolean };
   cost_usd?: number | null;
@@ -67,6 +69,11 @@ function fmtDay(d: string): string {
 }
 function fmtWhen(d: string): string {
   return new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+const CALL_KIND: Record<string, string> = { fact_find: "fact find", advice: "advice call", one_call: "one call", other: "other call" };
+function callLine(k: CheckCall): string {
+  return `Call ${k.call_number} (${CALL_KIND[k.call_type] ?? k.call_type}${k.call_date ? `, ${fmtDay(k.call_date)}` : ""}, ${k.minutes} min)`;
 }
 
 function useCopy(): [string | null, (key: string, text: string) => Promise<void>] {
@@ -128,6 +135,14 @@ export default function AdviceCheckPage() {
     if (!r.ok) setActionErr(j.error || `HTTP ${r.status}`);
     void load();
   }
+  async function withCall() {
+    setBusy(true); setActionErr(null);
+    const r = await fetch(`/api/advice-check/${id}/with-call`, { method: "POST" });
+    const j = await r.json().catch(() => ({}));
+    setBusy(false);
+    if (!r.ok || !j.id) { setActionErr(j.error || `HTTP ${r.status}`); return; }
+    router.push(`/advice-check/${j.id}`);
+  }
   async function remove() {
     if (!confirm("Delete this check?")) return;
     const r = await fetch(`/api/advice-check/${id}`, { method: "DELETE" });
@@ -142,6 +157,10 @@ export default function AdviceCheckPage() {
   const sum = summarise(r);
   const before = r?.stage === "before_advice";
   const notRead = r ? unreadable(c.sheet_text) : [];
+  const usedCalls = r?.calls ?? [];
+  // Calls on the sale this check hasn't read yet.
+  const newCalls = data.calls_ready.filter((k) => !usedCalls.some((u) => u.id === k.id));
+  const canAddCall = c.status === "done" && !!c.sheet_text && newCalls.length > 0 && !data.next_id;
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-6">
@@ -156,8 +175,16 @@ export default function AdviceCheckPage() {
           </p>
           {c.previous_id && <p className="text-xs text-slate-500">Repeats <Link href={`/advice-check/${c.previous_id}`} className="underline">the earlier check</Link>.</p>}
           {data.next_id && <p className="text-xs font-semibold text-amber-800">There is a newer check on this case: <Link href={`/advice-check/${data.next_id}`} className="underline">open it</Link>.</p>}
+          {usedCalls.length > 0 && <p className="text-xs text-slate-600">Checked with the sheet and the recorded call: {usedCalls.map(callLine).join("; ")}.</p>}
+          {canAddCall && <p className="no-print text-xs font-semibold text-teal-800">The sale&apos;s call is transcribed: run this again with the call, so what the call covers comes off the list.</p>}
         </div>
         <div className="no-print flex flex-wrap gap-2 text-sm">
+          {canAddCall && (
+            <button type="button" onClick={withCall} disabled={busy}
+              className="rounded bg-teal-700 px-3 py-1.5 font-medium text-white hover:bg-teal-800 disabled:opacity-40">
+              {busy ? "Starting…" : "Run it again with the call"}
+            </button>
+          )}
           {c.status === "done" && (
             <Link href={c.fact_find_id ? `/advice-check/form/${c.fact_find_id}` : `/advice-check/new?from=${c.id}`} className="rounded bg-teal-700 px-3 py-1.5 font-medium text-white hover:bg-teal-800">
               {c.fact_find_id ? "Back to the form" : "Run it again with the updated sheet"}
@@ -170,7 +197,7 @@ export default function AdviceCheckPage() {
 
       {c.status === "running" && (
         <p className="mt-6 rounded border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
-          Checking{c.sheet_text ? "" : ": reading your sheet first, then"} against the framework and the documents Openwork assesses us on.
+          Checking{c.sheet_text ? "" : ": reading your sheet first, then"}{c.qa_case_id ? ", with the sale's recorded call," : ""} against the framework and the documents Openwork assesses us on.
           This takes three to five minutes and the page updates itself. You can leave it and come back.
         </p>
       )}
@@ -202,6 +229,7 @@ export default function AdviceCheckPage() {
                 : sum.readiness === "unclear" ? "The check couldn't tell whether your recommendation fits. Put right what it says above, then run it again."
                 : sum.readiness === "red_lines" ? "Put these right, then run it again. Don't work around them with wording."
                 : sum.readiness === "missing" ? (before ? "No red lines. Pick up the smaller gaps on the advice call if you can." : `No red lines, but close the smaller gaps before you submit${sum.onPage > 0 ? `, including what's marked in amber below` : ""}.`)
+                : sum.readiness === "from_call" ? "No red lines. Put the points from the call below on your sheet, so the file matches the call."
                 : sum.readiness === "confirm" ? "You gave the check something that isn't on your sheet. Confirm it below, then run it again."
                 : before ? "No red lines. Go ahead with the advice call."
                 : "Nothing is missing. Complete Concert Hub from the page below, and enter every figure you gathered, mandatory or not."}
@@ -224,6 +252,22 @@ export default function AdviceCheckPage() {
             )}
           </div>
 
+          {(r.from_call ?? []).length > 0 && (
+            <div className="mt-4 rounded border border-amber-300 bg-white p-3 text-sm">
+              <p className="font-bold">From the call: put these on your sheet</p>
+              <p className="text-xs text-slate-600">The call covers these, so they aren&apos;t questions for the client. Add or correct them on the paper sheet so it matches the call. Listen again if one doesn&apos;t sound right: the transcript is machine made.</p>
+              <ol className="mt-2 space-y-1.5">
+                {(r.from_call ?? []).map((x, i) => (
+                  <li key={i} className="flex gap-2 rounded border border-slate-200 px-3 py-1.5">
+                    <span className="font-bold">{i + 1}.</span>
+                    <span className="flex-1">{x.what} <span className="whitespace-nowrap text-xs text-slate-500">{x.at}</span></span>
+                    <span className="h-fit whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">{FROM_CALL_LABEL[x.kind]}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+
           {r.not_on_sheet.length > 0 && (
             <div className="mt-4 rounded border border-amber-300 bg-white p-3 text-sm">
               <p className="font-bold">You told the check this, but it isn&apos;t on your sheet</p>
@@ -235,7 +279,7 @@ export default function AdviceCheckPage() {
           {notRead.length > 0 && (
             <div className="mt-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm">
               <p className="font-bold">Couldn&apos;t be read clearly</p>
-              <p className="text-xs text-slate-600">Check these against your sheet. If any is wrong, type it in and run the check again.</p>
+              <p className="text-xs text-slate-600">{usedCalls.length > 0 ? "How the sheet was read. Where the call settles one of these, it's under From the call above." : "Check these against your sheet. If any is wrong, type it in and run the check again."}</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-6">{notRead.map((x, i) => <li key={i}>{x}</li>)}</ul>
             </div>
           )}
