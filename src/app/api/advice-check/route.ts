@@ -9,6 +9,7 @@ import { sql } from "@vercel/postgres";
 import { requireAdviceCheck, getCheck, canSee } from "@/lib/advice/db";
 import { expireStaleChecks } from "@/lib/advice/run";
 import { summarise, type AdviceCheckResult } from "@/lib/advice/shared";
+import { answersBlock } from "@/lib/advice/repeat";
 import { ukStatus } from "@/lib/qa/uk";
 
 export const dynamic = "force-dynamic";
@@ -76,6 +77,15 @@ export async function POST(req: Request) {
     if (!previous || !canSee(u, previous)) return NextResponse.json({ error: "Earlier check not found." }, { status: 404 });
   }
 
+  // The seller's answers to the last check's red lines go on the sheet under
+  // their own heading, so the repeat can clear them (Poz, 4 Dec 2026).
+  const answers = (Array.isArray(b.answers) ? b.answers : [])
+    .map((a) => ({ n: Number((a as { n?: unknown })?.n), answer: str((a as { answer?: unknown })?.answer) }))
+    .filter((a) => Number.isInteger(a.n) && a.n > 0 && a.answer);
+  if (answers.some((a) => a.answer.length > 2000)) return NextResponse.json({ error: "One of your answers is too long." }, { status: 400 });
+  const block = previous && answers.length ? answersBlock(previous.result?.red_lines ?? [], answers) : "";
+  const sheetTyped = [typed, block].filter(Boolean).join("\n\n");
+
   // Sellers check their own cases; a reviewer says whose case it is.
   let adviserId: number | null;
   if (previous) {
@@ -94,7 +104,7 @@ export async function POST(req: Request) {
     INSERT INTO advice_checks (adviser_id, created_by, client_label, case_type, fact_find_date, recommendation,
                                presented, notes_anyway, sheet_typed, previous_id, qa_case_id, linked_by, linked_at)
     VALUES (${adviserId}, ${u.username}, ${clientLabel}, ${caseType}, ${date}, ${recommendation},
-            ${b.presented === true}, ${b.notes_anyway === true}, ${typed || null}, ${previous?.id ?? null},
+            ${b.presented === true}, ${b.notes_anyway === true}, ${sheetTyped || null}, ${previous?.id ?? null},
             ${previous?.qa_case_id ?? null}, ${previous?.qa_case_id ? previous.linked_by : null},
             ${previous?.qa_case_id ? previous.linked_at : null})
     RETURNING id`;

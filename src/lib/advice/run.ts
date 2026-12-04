@@ -20,13 +20,14 @@ import { markQaBusy } from "@/lib/qa/busy";
 import { getCalls } from "@/lib/qa/db";
 import type { CaseType, QaCall } from "@/lib/qa/shared";
 import { scrubSheet } from "./scrub";
-import { SheetOutput, AdviceCheckOutput } from "./schemas";
+import { SheetOutput, AdviceCheckOutput, RepeatCheckOutput } from "./schemas";
 import { loadAdviceStandards } from "./standards";
 import { purgeOldForms } from "@/lib/factfind/db";
 import {
   GAP_ITEMS, GAP_LABEL, ALWAYS_RED, stageOf, SCENARIO_ROWS, SCENARIO_LABEL, JUSTIFICATION_KEYS, JUSTIFICATION_HEADING,
-  type AdviceCheckResult, type CheckCall,
+  type AdviceCheckResult, type CheckCall, type RedLine,
 } from "./shared";
+import { carryForward, reconcileRedLines, repeatText, withoutExtras, type RepeatExtras } from "./repeat";
 import {
   EMPTY_HUB, hubFilled, HUB_DROPDOWNS, HUB_NEEDS, HUB_NEED_LABEL, PROVIDER_REASONS, PROVIDER_REASON_LABEL,
   REPLACE_LOSSES, REPLACE_LOSS_LABEL, REPLACE_REASONS, REPLACE_REASON_LABEL, settleHub, theyNotOne, uncoveredRedLine, type HubDropdown,
@@ -143,6 +144,16 @@ interface CheckRow {
   sheet_text: string | null;
   fact_find_id: number | null;
   qa_case_id: number | null;
+  previous_id: number | null;
+}
+
+/** The finished check a repeat follows on from, if there is one. */
+async function earlierCheck(id: number | null): Promise<{ id: number; result: AdviceCheckResult; sheet_text: string | null } | null> {
+  if (!id) return null;
+  const r = await sql<{ id: number; result: AdviceCheckResult | null; sheet_text: string | null }>`
+    SELECT id, result, sheet_text FROM advice_checks WHERE id = ${id} AND status = 'done' AND deleted_at IS NULL`;
+  const p = r.rows[0];
+  return p?.result?.part0 && Array.isArray(p.result.gaps) ? { id: p.id, result: p.result, sheet_text: p.sheet_text } : null;
 }
 
 async function addUsage(id: number, part: string, usage: unknown) {
@@ -189,7 +200,12 @@ async function readSheet(c: CheckRow, client: ReturnType<typeof ukClaude>, model
     parts.push(`READ FROM THE ADVISER'S PHOTOS OR SCANS (${pages.rows.length} upload${pages.rows.length === 1 ? "" : "s"})\n\n${noDashes(data.text.trim())}`
       + (data.unclear.length ? `\n\nNOT READ WITH CONFIDENCE\n${data.unclear.map((u) => `- ${noDashes(u)}`).join("\n")}` : ""));
   }
-  if (c.sheet_typed?.trim()) parts.push(`${c.fact_find_id ? "COMPLETED ON THE ONLINE FORM" : "TYPED BY THE ADVISER"}\n\n${c.sheet_typed.trim()}`);
+  // A repeat's typed sheet starts from the last one, heading and all: don't head it twice.
+  const typedSheet = c.sheet_typed?.trim();
+  if (typedSheet) {
+    parts.push(/^(TYPED BY THE ADVISER|COMPLETED ON THE ONLINE FORM)\n/.test(typedSheet)
+      ? typedSheet : `${c.fact_find_id ? "COMPLETED ON THE ONLINE FORM" : "TYPED BY THE ADVISER"}\n\n${typedSheet}`);
+  }
   if (parts.length === 0) throw new Error("There is no sheet to check: upload the pages or type it in.");
   // The online form holds first names and ages only; anything read or typed
   // in is scrubbed in case a surname or date of birth got through.
@@ -201,7 +217,7 @@ async function readSheet(c: CheckRow, client: ReturnType<typeof ukClaude>, model
   return text;
 }
 
-function caseText(c: CheckRow, sheet: string, withCalls: boolean): string {
+function caseText(c: CheckRow, sheet: string, withCalls: boolean, repeat = ""): string {
   return `THE CASE
 Client(s), first names only: ${c.client_label}
 Calls: ${c.case_type === "two_call" ? "two calls, a fact find call and then an advice call" : "one call, fact find and advice together"}
@@ -221,7 +237,7 @@ ${c.recommendation.trim() || "Left empty: the recommendation is on the policy pa
 </recommendation>
 
 ${withCalls ? CALL_NOTE : NO_CALL_NOTE}
-
+${repeat ? `\n${repeat}\n` : ""}
 ${stageOf(c) === "before_advice" ? "Work through Parts 0 and 1 as the instructions set out. Parts 2 to 4 come after the advice call." : "Work through Parts 0 to 4 as the instructions set out."}
 Don't draft any part in text: everything goes in record_advice_check. Before you call it, write no more than 200 words of working, only on what needs judgement (the licence, the fit, what is missing, whose reason is whose).`;
 }
@@ -245,8 +261,10 @@ function settle(c: CheckRow, raw: AdviceCheckResult, sheet: string): AdviceCheck
     hub,
     red_lines: [
       ...lines,
-      ...left.map((g) => ({ action: g.detail, kind: "ASK_CLIENT" as const, items: [g.item] })),
-      ...(uncovered ? [{ action: uncovered, kind: "FIX_SHEET" as const, items: gap.get("needs_priorities") === "MISSING" ? ["needs_priorities" as const] : [] }] : []),
+      ...left.map((g): RedLine => ({ action: g.detail, kind: "ASK_CLIENT", items: [g.item], rule: "always_red" })),
+      ...(uncovered ? [{
+        action: uncovered, kind: "FIX_SHEET", items: gap.get("needs_priorities") === "MISSING" ? ["needs_priorities"] : [], rule: "uncovered",
+      } satisfies RedLine] : []),
     ],
     ...(stage === "before_advice" ? { justification: [], statements: [] } : {
       justification: r.justification.map((j) => ({ ...j, text: theyNotOne(j.text, sheet) })),
@@ -275,7 +293,7 @@ export async function runAdviceCheck(id: number): Promise<void> {
     const client = ukClaude(uk);
     const r = await sql<CheckRow>`
       SELECT id, client_label, case_type, fact_find_date::text AS fact_find_date, recommendation,
-             presented, notes_anyway, sheet_typed, sheet_text, fact_find_id, qa_case_id
+             presented, notes_anyway, sheet_typed, sheet_text, fact_find_id, qa_case_id, previous_id
         FROM advice_checks WHERE id = ${id}`;
     const c = r.rows[0];
     if (!c) return;
@@ -286,13 +304,30 @@ export async function runAdviceCheck(id: number): Promise<void> {
     // The sale's transcribed calls, once the check is linked to one.
     const calls = c.qa_case_id ? await readyCalls(c.qa_case_id) : [];
 
+    // A repeat starts from the earlier check's findings (Poz, 4 Dec 2026).
+    const prev = await earlierCheck(c.previous_id);
+    const stageChanged = !!prev && (prev.result.stage ?? stageOf(c)) !== stageOf(c);
+    const newCalls = !!prev && calls.some((k) => !(prev.result.calls ?? []).some((u) => u.id === k.id));
+    const repeat = prev ? repeatText(prev.id, prev.result, prev.sheet_text, sheet, { stageChanged, newCalls }) : "";
+
     const system = `${standards.instructions.trim()}\n\n${PORTAL_NOTE}\n\nTHE REFERENCE DOCUMENTS\n\n${standards.text}`;
     const { data, usage } = await runCheck(
-      client, uk.model, system, calls.length ? buildTranscriptText(calls) : "", caseText(c, sheet, calls.length > 0), AdviceCheckOutput, undefined,
+      client, uk.model, system, calls.length ? buildTranscriptText(calls) : "", caseText(c, sheet, calls.length > 0, repeat),
+      prev ? RepeatCheckOutput : AdviceCheckOutput, undefined,
       calls.length ? { toolName: "record_advice_check" } : { toolName: "record_advice_check", lead: [] },
     );
     await addUsage(id, "check", usage);
-    const result: AdviceCheckResult = { ...settle(c, data, sheet), calls: calls.map(checkCall) };
+    let result: AdviceCheckResult;
+    if (prev) {
+      const out = data as AdviceCheckResult & RepeatExtras;
+      const carry = carryForward(prev.result, out, { stageChanged });
+      result = reconcileRedLines(prev.id, prev.result, settle(c, withoutExtras(carry.result), sheet), out.earlier ?? [], {
+        stageChanged, newCalls, reopened: carry.reopened, carried: carry.carried, fitKept: carry.fitKept,
+      });
+    } else {
+      result = settle(c, data, sheet);
+    }
+    result.calls = calls.map(checkCall);
     if (!calls.length) result.from_call = [];
     const done = await sql<{ qa_case_id: number | null }>`
       UPDATE advice_checks SET status = 'done', result = ${JSON.stringify(result)}::jsonb, error = NULL, finished_at = now()

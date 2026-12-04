@@ -15,6 +15,13 @@ export const SheetOutput = z.object({
   unclear: z.array(z.string()).describe("Anything that couldn't be read with confidence, one line each, saying where on the sheet it is. Empty if none."),
 });
 
+const RedLine = z.object({
+  action: z.string().describe("The one thing to do, plain and specific to this client. 25 words at most, no section numbers"),
+  kind: z.enum(RED_LINE_KINDS),
+  items: z.array(z.enum(GAP_ITEMS)).describe("The gap check items it settles. Empty for a licence or fit problem, a disclosure under CALL CHECKS, or unused budget"),
+  uncovered: z.boolean().describe("True if it is about an identified need the recommendation leaves uncovered, or unused budget"),
+});
+
 /** Step 2: Parts 0 to 4 of Guy's instructions. */
 export const AdviceCheckOutput = z.object({
   part0: z.object({
@@ -42,12 +49,7 @@ export const AdviceCheckOutput = z.object({
     detail: z.string().describe("What the sheet shows, or what to ask. One short line, 20 words at most."),
     source: z.string().describe("The standard the item answers, e.g. SAF 4.1; Openwork 20 Nov"),
   })).describe("Every gap check item exactly once, in the order given"),
-  red_lines: z.array(z.object({
-    action: z.string().describe("The one thing to do, plain and specific to this client. 25 words at most, no section numbers"),
-    kind: z.enum(RED_LINE_KINDS),
-    items: z.array(z.enum(GAP_ITEMS)).describe("The gap check items it settles. Empty for a licence or fit problem, a disclosure under CALL CHECKS, or unused budget"),
-    uncovered: z.boolean().describe("True if it is about an identified need the recommendation leaves uncovered, or unused budget"),
-  })).describe("Only the absolute red lines, most serious first, normally five or fewer. Empty if there are none"),
+  red_lines: z.array(RedLine).describe("Only the absolute red lines, most serious first, normally five or fewer. Empty if there are none"),
   questions: z.array(z.string()).describe("Other questions worth asking on the same call that are not red lines, one short line each, most useful first. Empty if none."),
   not_on_sheet: z.array(z.object({
     statement: z.string().describe("The fact about the client the adviser gave that isn't on the sheet"),
@@ -119,4 +121,26 @@ export const AdviceCheckOutput = z.object({
     where: z.string().describe("Where on the sheet it comes from (section and field), or \"recommendation field\""),
     from_adviser: z.boolean().describe("True if it came only from the recommendation and reasons field rather than the sheet"),
   })).describe("Part 4: every factual statement in Parts 2 and 3, numbered from 1. Empty when Parts 2 and 3 are."),
+});
+
+/**
+ * A repeat after the seller has answered the red lines (Poz, 4 Dec 2026):
+ * the same parts, plus what happened to each earlier red line, so a repeat
+ * only changes what the seller changed.
+ */
+export const RepeatCheckOutput = AdviceCheckOutput.extend({
+  red_lines: z.array(RedLine.extend({
+    earlier: z.number().int().describe("The number of the earlier check's red line this one carries on, or 0 for a new one"),
+    new_because: z.string().describe("For a new red line (earlier 0): the change since the earlier check that raises it, in a few words. Otherwise empty"),
+  })).describe("The red lines still open, then any new ones, most serious first. Empty if there are none"),
+  earlier: z.array(z.object({
+    n: z.number().int().describe("The earlier red line's number"),
+    cleared: z.boolean().describe("True if what the adviser changed or answered settles it well enough for Openwork's compliance check"),
+    why: z.string().describe("If cleared, what settled it, in a few words. If not, only what is still needed, as one thing the adviser can act on, 25 words at most"),
+  })).describe("One entry for each of the earlier check's red lines, in order"),
+  reopened: z.array(z.object({
+    item: z.enum(GAP_ITEMS),
+    because: z.string().describe("The change since the earlier check that makes it missing now"),
+  })).describe("Gap check items the earlier check had as recorded, client declined, doesn't apply or for the advice call that a change since now makes missing. Empty if none"),
+  fit_changed_because: z.string().describe("If fit is worse than the earlier check's, the change since that makes it so. Otherwise empty"),
 });

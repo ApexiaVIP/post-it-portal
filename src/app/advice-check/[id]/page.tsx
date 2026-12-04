@@ -187,7 +187,7 @@ export default function AdviceCheckPage() {
           )}
           {c.status === "done" && (
             <Link href={c.fact_find_id ? `/advice-check/form/${c.fact_find_id}` : `/advice-check/new?from=${c.id}`} className="rounded bg-teal-700 px-3 py-1.5 font-medium text-white hover:bg-teal-800">
-              {c.fact_find_id ? "Back to the form" : "Run it again with the updated sheet"}
+              {c.fact_find_id ? "Back to the form" : r && r.red_lines.length > 0 ? "Answer the red lines and run it again" : "Run it again with the updated sheet"}
             </Link>
           )}
           {c.status === "done" && <button type="button" onClick={() => window.print()} className="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50">Print</button>}
@@ -227,7 +227,7 @@ export default function AdviceCheckPage() {
                 : sum.readiness === "speak_to_guy" ? "Speak to Guy before you present this."
                 : sum.readiness === "no_recommendation" ? "No recommendation was found. Fill in the policy pages (7 to 9) or type it, then run the check again."
                 : sum.readiness === "unclear" ? "The check couldn't tell whether your recommendation fits. Put right what it says above, then run it again."
-                : sum.readiness === "red_lines" ? "Put these right, then run it again. Don't work around them with wording."
+                : sum.readiness === "red_lines" ? (c.fact_find_id ? "Put these right, then run it again. Don't work around them with wording." : "Answer each one with what the client told you (Answer the red lines, above), then run it again. Don't work around them with wording.")
                 : sum.readiness === "missing" ? (before ? "No red lines. Pick up the smaller gaps on the advice call if you can." : `No red lines, but close the smaller gaps before you submit${sum.onPage > 0 ? `, including what's marked in amber below` : ""}.`)
                 : sum.readiness === "from_call" ? "No red lines. Put the points from the call below on your sheet, so the file matches the call."
                 : sum.readiness === "confirm" ? "You gave the check something that isn't on your sheet. Confirm it below, then run it again."
@@ -239,8 +239,16 @@ export default function AdviceCheckPage() {
                 {r.red_lines.map((x, i) => (
                   <li key={i} className="flex gap-2 rounded border border-slate-200 bg-white px-3 py-2 text-sm">
                     <span className="font-bold">{i + 1}.</span>
-                    <span className="flex-1">{x.action}</span>
-                    <span className="h-fit whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">{RED_LINE_KIND_LABEL[x.kind]}</span>
+                    <span className="flex-1">
+                      {x.action}
+                      {r.repeat && !x.earlier && x.new_because && <span className="mt-0.5 block text-xs text-slate-500">New because: {x.new_because}</span>}
+                    </span>
+                    <span className="flex h-fit flex-col items-end gap-1">
+                      <span className="whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">{RED_LINE_KIND_LABEL[x.kind]}</span>
+                      {r.repeat && (x.earlier
+                        ? <span className="whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">Still open</span>
+                        : <span className="whitespace-nowrap rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-800">New</span>)}
+                    </span>
                   </li>
                 ))}
               </ol>
@@ -435,9 +443,33 @@ function Changes({ previous, r }: { previous: Detail["previous"]; r: AdviceCheck
   if (!previous) return null;
   const before = new Map(previous.gaps.map((g) => [g.item, g.status]));
   const changed = r.gaps.filter((g) => before.has(g.item) && before.get(g.item) !== g.status);
+  const cleared = r.repeat?.cleared ?? [];
+  const open = r.red_lines.filter((x) => x.earlier).length;
+  const fresh = r.repeat ? r.red_lines.filter((x) => !x.earlier).length : 0;
   return (
     <div className="mt-4 rounded border border-slate-200 bg-white p-3 text-sm">
       <p className="font-bold">Since the check of {fmtWhen(previous.created_at)}</p>
+      {r.repeat && (
+        <>
+          <p className="text-slate-700">
+            {cleared.length} red line{cleared.length === 1 ? "" : "s"} cleared, {open} still open{fresh ? `, ${fresh} new` : ""}.
+            {r.repeat.fit_kept ? " The fit is as the last check had it: nothing you changed bears on it." : ""}
+          </p>
+          {cleared.length > 0 && (
+            <ul className="mt-1 space-y-1">
+              {cleared.map((x) => (
+                <li key={x.n} className="flex gap-2 rounded border border-emerald-200 bg-emerald-50 px-3 py-1.5">
+                  <span className="font-bold text-emerald-800">✓</span>
+                  <span className="flex-1"><span className="line-through decoration-emerald-700/50">{x.action}</span>
+                    {x.why && <span className="mt-0.5 block text-xs text-emerald-900">{x.why}</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-xs font-semibold text-slate-600">In the gap check</p>
+        </>
+      )}
       {changed.length === 0 ? <p className="text-slate-600">No change in the gap check.</p> : (
         <ul className="mt-1 space-y-0.5">
           {changed.map((g) => (

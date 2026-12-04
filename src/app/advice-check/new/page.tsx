@@ -10,6 +10,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { uploadPage } from "@/lib/advice/upload";
+import { RED_LINE_KIND_LABEL, type RedLine } from "@/lib/advice/shared";
 
 interface Prefill {
   id: number;
@@ -22,6 +23,8 @@ interface Prefill {
   sheet_text: string | null;
   adviser_id: number | null;
   adviser_name: string | null;
+  status: string;
+  result: { red_lines?: RedLine[] } | null;
 }
 
 function today(): string {
@@ -47,6 +50,8 @@ function NewCheckForm() {
   const [rec, setRec] = useState("");
   const [presented, setPresented] = useState(false);
   const [notesAnyway, setNotesAnyway] = useState(false);
+  // Answers to the last check's red lines, by number (Poz, 4 Dec 2026).
+  const [answers, setAnswers] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,17 +87,25 @@ function NewCheckForm() {
   // replace it. Sent as well, the sheet was checked twice and the old reading
   // contradicted the new one (Hayder, 1 Dec 2026).
   const replacing = !!prev && files.length > 0 && typed.trim() === (prev.sheet_text ?? "").trim();
+  const lines = prev?.status === "done" ? prev.result?.red_lines ?? [] : [];
+  const answered = Object.entries(answers)
+    .map(([n, answer]) => ({ n: Number(n), answer: answer.trim() }))
+    .filter((a) => a.answer);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (files.length === 0 && !typed.trim()) { setError("Upload the pages of your sheet, or type it in."); return; }
+    if (files.length === 0 && !typed.trim() && answered.length === 0) { setError("Upload the pages of your sheet, or type it in."); return; }
+    if (prev && files.length === 0 && answered.length === 0 && typed.trim() === (prev.sheet_text ?? "").trim()) {
+      setError(lines.length ? "Answer the red lines you can, or change the sheet, before you run it again." : "Change the sheet before you run it again.");
+      return;
+    }
     setBusy("Saving…");
     const r = await fetch("/api/advice-check", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         client_label: client, case_type: caseType, fact_find_date: date, recommendation: rec,
-        presented, notes_anyway: notesAnyway, sheet_typed: replacing ? "" : typed, previous_id: prev?.id ?? null,
+        presented, notes_anyway: notesAnyway, sheet_typed: replacing ? "" : typed, previous_id: prev?.id ?? null, answers: answered,
         adviser_id: reviewer && !prev ? Number(adviserId) || null : undefined,
       }),
     });
@@ -127,11 +140,37 @@ function NewCheckForm() {
       <h1 className="mt-1 text-2xl font-bold">{prev ? `Run the check again: ${prev.client_label}` : "New advice check"}</h1>
       {prev && (
         <p className="mt-1 text-sm text-slate-600">
-          Update the sheet below with what the client told you on the call, or upload new photos of the updated sheet, then run it again.
+          {lines.length
+            ? "Answer each red line below with what the client told you, then run it again. The check starts from its last findings, so only what you answer or change moves."
+            : "Update the sheet below with what the client told you on the call, or upload new photos of the updated sheet, then run it again."}
         </p>
       )}
 
       <form onSubmit={submit} className="mt-5 space-y-5">
+        {lines.length > 0 && (
+          <fieldset className="rounded-lg border-2 border-red-200 bg-red-50/40 p-4">
+            <legend className="px-1 text-sm font-semibold">The red lines from the last check</legend>
+            <p className="text-xs text-slate-600">
+              Write what the client told you, in their words where it matters, or why it doesn&apos;t apply. A short plain answer is enough.
+              Leave a box empty if you haven&apos;t got the answer yet. Your answers go on the sheet for the check, so put them on your paper sheet too.
+            </p>
+            <ol className="mt-3 space-y-3">
+              {lines.map((x, i) => (
+                <li key={i} className="rounded border border-slate-200 bg-white p-3 text-sm">
+                  <div className="flex gap-2">
+                    <span className="font-bold">{i + 1}.</span>
+                    <label htmlFor={`a${i + 1}`} className="flex-1">{x.action}</label>
+                    <span className="h-fit whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">{RED_LINE_KIND_LABEL[x.kind]}</span>
+                  </div>
+                  <textarea id={`a${i + 1}`} rows={2} maxLength={2000} value={answers[i + 1] ?? ""}
+                    onChange={(e) => setAnswers((a) => ({ ...a, [i + 1]: e.target.value }))}
+                    placeholder="Your answer" className={`${field} mt-2`} />
+                </li>
+              ))}
+            </ol>
+          </fieldset>
+        )}
+
         {reviewer && !prev && (
           <div>
             <label className="text-sm font-semibold" htmlFor="adviser">Whose case is it?</label>
@@ -189,9 +228,11 @@ function NewCheckForm() {
             </ul>
           )}
           <label className="mt-3 block text-sm" htmlFor="typed">
-            {prev
-              ? "The sheet as the last check read it. This is where what the client told you goes: change any line that is wrong (for example a tick read as Yes) and add the rest on the line it belongs to."
-              : "Or type or paste it instead (or as well):"}
+            {prev && lines.length
+              ? "The sheet as the last check read it. Correct any line that is wrong here (for example a tick read as Yes). Your answers above don't need repeating."
+              : prev
+                ? "The sheet as the last check read it. This is where what the client told you goes: change any line that is wrong (for example a tick read as Yes) and add the rest on the line it belongs to."
+                : "Or type or paste it instead (or as well):"}
           </label>
           <textarea id="typed" rows={prev ? 14 : 5} value={typed} onChange={(e) => setTyped(e.target.value)} className={`${field} font-mono text-xs`} />
           {replacing && (
@@ -210,7 +251,7 @@ function NewCheckForm() {
         <div>
           <label className="text-sm font-semibold" htmlFor="rec">Your recommendation and reasons</label>
           {prev && (
-            <p className="text-xs font-semibold text-amber-800">Only your recommendation goes here. Anything the client told you goes in the sheet box above, or it won&apos;t clear a red line.</p>
+            <p className="text-xs font-semibold text-amber-800">Only your recommendation goes here. Anything the client told you goes in {lines.length ? "your answers or the sheet box" : "the sheet box"} above, or it won&apos;t clear a red line.</p>
           )}
           <p className="text-xs text-slate-600">Leave this empty if pages 7 to 9 are filled in and easy to read. Use it for what they have no box for (trust, joint or single life, a fourth policy), or if your writing won&apos;t scan clearly.</p>
           <textarea id="rec" rows={3} maxLength={6000} value={rec} onChange={(e) => setRec(e.target.value)} className={field} />

@@ -138,6 +138,38 @@ export const JUSTIFICATION_HEADING: Record<JustificationKey, string> = {
   replacement: "Replacement",
 };
 
+export interface RedLine {
+  action: string;
+  kind: RedLineKind;
+  items: GapItem[];
+  uncovered?: boolean;
+  /** Added by the portal rather than the check: always red when missing, or a need left uncovered. */
+  rule?: "always_red" | "uncovered";
+  /** On a repeat: the earlier red line this carries on (from 1), or 0 if it is new. */
+  earlier?: number;
+  /** On a repeat, for a new red line: the change since that raised it. */
+  new_because?: string;
+}
+
+/**
+ * A repeat only changes what the seller changed (Poz, 4 Dec 2026): what was
+ * recorded stays recorded, the seller's answers clear the red lines they
+ * settle, and a new red line has to come from a change.
+ */
+export interface RepeatInfo {
+  /** The check this one repeats. */
+  of: number;
+  /** The earlier red lines that are now cleared, with what settled each. */
+  cleared: { n: number; action: string; why: string }[];
+  /** Gap check items kept as the earlier check had them, though this run marked them missing. */
+  carried: GapItem[];
+  /** The earlier fit was kept: this run judged it worse with no change to explain it. */
+  fit_kept: boolean;
+}
+
+/** The heading the seller's answers to the red lines go under on the sheet. */
+export const ANSWERS_HEADING = "ANSWERS TO THE RED LINES OF THE LAST CHECK";
+
 export interface AdviceCheckResult {
   stage?: Stage;
   part0: {
@@ -149,7 +181,9 @@ export interface AdviceCheckResult {
     fit: { result: Fit; explanation: string };
   };
   gaps: { item: GapItem; status: GapStatus; detail: string; source: string }[];
-  red_lines: { action: string; kind: RedLineKind; items: GapItem[]; uncovered?: boolean }[];
+  red_lines: RedLine[];
+  /** On a repeat: what happened to the earlier check's red lines (Poz, 4 Dec 2026). */
+  repeat?: RepeatInfo;
   questions: string[];
   not_on_sheet: { statement: string; note: string }[];
   /** Only on a check that read the sale's call. */
@@ -212,7 +246,7 @@ export function summarise(r: AdviceCheckResult | null | undefined): CheckSummary
     : readiness === "speak_to_guy" ? (r.part0.verdict === "CANNOT_ADVISE" ? "Not within our licence" : "Speak to Guy first")
     : readiness === "no_recommendation" ? "No recommendation on the sheet"
     : readiness === "unclear" ? "Recommendation not clear"
-    : readiness === "red_lines" ? `${redLines} red line${redLines === 1 ? "" : "s"}`
+    : readiness === "red_lines" ? `${redLines} red line${redLines === 1 ? "" : "s"}${r.repeat?.cleared.length ? ` left, ${r.repeat.cleared.length} cleared` : ""}`
     : readiness === "missing" ? `No red lines, ${gaps} smaller gap${gaps === 1 ? "" : "s"}`
     : readiness === "from_call" ? `No red lines, ${fromCall} point${fromCall === 1 ? "" : "s"} from the call for the sheet`
     : readiness === "confirm" ? `Confirm ${notOnSheet} point${notOnSheet === 1 ? "" : "s"}`
