@@ -254,9 +254,12 @@ export async function markListened(dealId: number, username: string): Promise<nu
  * on first use) and are transcribed in London; the recordings stay saved
  * on the sale. The caller checks UK processing is set up.
  */
-export async function transcribeSale(dealId: number, username: string): Promise<{
+export async function transcribeSale(dealId: number, username: string, o: { listened?: boolean } = {}): Promise<{
   case_id: number | null; sent: number; failed: string[];
 }> {
+  // A seller sending their own sale with their advice check (4 Dec 2026)
+  // hasn't listened to it: it leaves the pool because it is sent, not as listened.
+  const listenedBy = o.listened === false ? null : username;
   const deal = (await sql<{ id: number; client: string; adviser_id: number }>`
     SELECT id, client, adviser_id FROM deals WHERE id = ${dealId}`).rows[0];
   if (!deal) return { case_id: null, sent: 0, failed: ["Sale not found"] };
@@ -312,7 +315,8 @@ export async function transcribeSale(dealId: number, username: string): Promise<
       await beginTranscription(callId, audio, rec.filename, rec.mime_type);
       await sql`
         UPDATE deal_recordings SET qa_call_id = ${callId}, transcribe_started_at = NULL,
-               listened_at = COALESCE(listened_at, now()), listened_by = COALESCE(listened_by, ${username})
+               listened_at = CASE WHEN ${listenedBy}::text IS NULL THEN listened_at ELSE COALESCE(listened_at, now()) END,
+               listened_by = COALESCE(listened_by, ${listenedBy})
          WHERE id = ${rec.id}`;
       sent++;
     } catch (e) {

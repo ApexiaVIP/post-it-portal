@@ -121,11 +121,13 @@ export default function AdviceCheckPage() {
   }, [id]);
   useEffect(() => { void load(); }, [load]);
   const running = data?.check.status === "running" || data?.against_calls?.status === "running";
+  // Sent with the sale's call: it runs by itself once the call is transcribed (4 Dec 2026).
+  const waiting = data?.check.status === "draft" && !!data.check.started_at && !!data.check.qa_case_id;
   useEffect(() => {
-    if (!running) return;
-    const t = setInterval(() => { void load(); }, 4000);
+    if (!running && !waiting) return;
+    const t = setInterval(() => { void load(); }, running ? 4000 : 30000);
     return () => clearInterval(t);
-  }, [running, load]);
+  }, [running, waiting, load]);
 
   async function start() {
     setBusy(true); setActionErr(null);
@@ -201,7 +203,19 @@ export default function AdviceCheckPage() {
           This takes three to five minutes and the page updates itself. You can leave it and come back.
         </p>
       )}
-      {(c.status === "failed" || c.status === "draft") && (
+      {waiting && (
+        <div className="mt-6 rounded border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
+          <p>
+            Waiting for the sale&apos;s call to be transcribed. The check then runs by itself on your sheet and the call
+            together, and you&apos;ll get an email when it&apos;s done (usually within half an hour). You can leave this page.
+          </p>
+          <button type="button" onClick={start} disabled={busy}
+            className="mt-2 rounded border border-sky-300 bg-white px-3 py-1.5 text-sky-900 hover:bg-sky-100 disabled:opacity-40">
+            {busy ? "Starting…" : "Don't wait: check the sheet now without the call"}
+          </button>
+        </div>
+      )}
+      {!waiting && (c.status === "failed" || c.status === "draft") && (
         <div className="mt-6 rounded border border-slate-200 bg-white p-4 text-sm">
           <p className={c.status === "failed" ? "text-red-700" : "text-slate-600"}>
             {c.status === "failed" ? `The check didn't finish: ${plainReason(c.error)}` : `This check hasn't been run yet${data.pages ? ` (${data.pages} page${data.pages === 1 ? "" : "s"} uploaded)` : ""}.`}

@@ -5,12 +5,21 @@
  * (Guy, 22 Nov 2026). The seller uploads the completed Fact Find sheet (or
  * types it). Their recommendation is read from its policy pages, 7 to 9
  * (Jimmy, 24 Nov 2026), and they can type it as well or instead.
+ *
+ * A new check can bring the sale's call recording(s) too (Poz, 4 Dec 2026):
+ * they go on the sale, which is sent to be transcribed, and the check runs
+ * on the sheet and the call together once the call is in. The seller is
+ * emailed then, so they can drop both in and carry on.
  */
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { uploadPage } from "@/lib/advice/upload";
 import { RED_LINE_KIND_LABEL, type RedLine } from "@/lib/advice/shared";
+import { AUDIO_ACCEPT, CALL_TYPE_OPTIONS, isAudio, uploadRecordings, type PickedRecording } from "@/lib/reci/upload-recordings";
+
+interface Sale { id: number; client: string; booked_date: string | null; held: number; sent: number }
+interface Sales { slug: string | null; can_upload: boolean; sales: Sale[] }
 
 interface Prefill {
   id: number;
@@ -54,6 +63,11 @@ function NewCheckForm() {
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The sale's call recording(s), new checks only.
+  const [sales, setSales] = useState<Sales | null>(null);
+  const [calls, setCalls] = useState<PickedRecording[]>([]);
+  const [sale, setSale] = useState("");
+  const [surname, setSurname] = useState("");
 
   useEffect(() => {
     (async () => {
@@ -76,6 +90,29 @@ function NewCheckForm() {
     })();
   }, [from, after]);
 
+  // The seller's board and open sales, once we know whose case it is.
+  const salesFor = reviewer ? adviserId : "own";
+  useEffect(() => {
+    if (loading || from || !salesFor) { setSales(null); return; }
+    let live = true;
+    const q = reviewer ? `?adviser_id=${encodeURIComponent(salesFor)}` : "";
+    fetch(`/api/advice-check/sales${q}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((j: Sales | null) => { if (live) setSales(j); });
+    return () => { live = false; };
+  }, [loading, from, reviewer, salesFor]);
+
+  function addCalls(list: FileList | null) {
+    if (!list) return;
+    const all = Array.from(list);
+    const audio = all.filter(isAudio);
+    setError(audio.length < all.length ? "Only call recordings go in the call box; other files were left out." : null);
+    setCalls((cur) => {
+      const have = new Set(cur.map((x) => `${x.file.name}|${x.file.size}`));
+      return [...cur, ...audio.filter((f) => !have.has(`${f.name}|${f.size}`)).map((file) => ({ file, callType: "" }))];
+    });
+  }
+
   function addFiles(list: FileList | null) {
     if (!list) return;
     // Copied now: the list empties as soon as the file box is cleared for the next pick.
@@ -91,6 +128,14 @@ function NewCheckForm() {
   const answered = Object.entries(answers)
     .map(([n, answer]) => ({ n: Number(n), answer: answer.trim() }))
     .filter((a) => a.answer);
+  const chosen = sales?.sales.find((x) => String(x.id) === sale) ?? null;
+  const withCall = !prev && !!sales?.can_upload && (calls.length > 0 || !!chosen);
+  const callProblem = !withCall ? null
+    : calls.some((x) => !x.callType) ? "Choose the call type for each recording."
+    : !sale ? "Say which sale the recording is for."
+    : sale === "new" && !surname.trim() ? "Enter the client's surname for the new sale."
+    : calls.length === 0 && chosen && chosen.held + chosen.sent === 0 ? "That sale has no recordings yet: add the recording."
+    : null;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -100,6 +145,28 @@ function NewCheckForm() {
       setError(lines.length ? "Answer the red lines you can, or change the sheet, before you run it again." : "Change the sheet before you run it again.");
       return;
     }
+    if (callProblem) { setError(callProblem); return; }
+
+    // The recordings first: if anything after fails, the sale keeps them and
+    // is chosen here, so trying again doesn't upload them twice.
+    let dealId: number | null = chosen?.id ?? null;
+    if (withCall && calls.length > 0 && sales?.slug) {
+      try {
+        dealId = await uploadRecordings({
+          slug: sales.slug, files: calls, dealId, surname,
+          onProgress: (t) => setBusy(`Uploading the call: ${t}`),
+          confirmOtherSeller: (name, seller) => confirm(`${name} was recorded on ${seller}, not this seller's phone.\n\nAdd it to this sale anyway?`),
+        });
+      } catch (err) {
+        setBusy(null); setError(err instanceof Error ? err.message : "The recording didn't upload."); return;
+      }
+      setCalls([]);
+      setSales((cur) => (cur && !cur.sales.some((x) => x.id === dealId)
+        ? { ...cur, sales: [{ id: dealId!, client: surname.trim(), booked_date: null, held: 1, sent: 0 }, ...cur.sales] }
+        : cur));
+      setSale(String(dealId));
+    }
+
     setBusy("Saving…");
     const r = await fetch("/api/advice-check", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -119,6 +186,20 @@ function NewCheckForm() {
         await fetch(`/api/advice-check/${id}`, { method: "DELETE" });
         setBusy(null); setError(fail); return;
       }
+    }
+    if (withCall && dealId) {
+      setBusy("Sending the call to be transcribed…");
+      const ws = await fetch(`/api/advice-check/${id}/with-sale`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deal_id: dealId }),
+      });
+      if (!ws.ok) {
+        const wj = await ws.json().catch(() => ({}));
+        setBusy(null);
+        setError(`${wj.error || `HTTP ${ws.status}`} Your check and the recording are saved: open the check from the list to run it on the sheet.`);
+        return;
+      }
+      router.push(`/advice-check/${id}`);
+      return;
     }
     setBusy("Starting the check…");
     const run = await fetch(`/api/advice-check/${id}/run`, { method: "POST" });
@@ -257,6 +338,64 @@ function NewCheckForm() {
           <textarea id="rec" rows={3} maxLength={6000} value={rec} onChange={(e) => setRec(e.target.value)} className={field} />
         </div>
 
+        {!prev && sales?.can_upload && (
+          <fieldset className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+            <legend className="px-1 text-sm font-semibold">The call recording (optional)</legend>
+            <p className="text-xs text-slate-600">
+              Add the call from 3CX and the check reads it with your sheet, so what the call covers comes off the list. It waits while
+              the call is transcribed (usually 10 to 20 minutes), then runs by itself and emails you. You can carry on with something else.
+            </p>
+            <input type="file" multiple accept={AUDIO_ACCEPT} disabled={!!busy}
+              onChange={(e) => { addCalls(e.target.files); e.target.value = ""; }}
+              className="mt-2 block w-full text-sm file:mr-3 file:rounded file:border-0 file:bg-white file:px-3 file:py-1.5 file:text-sm" />
+            {calls.length > 0 && (
+              <ul className="mt-2 space-y-1">
+                {calls.map((x) => (
+                  <li key={`${x.file.name}|${x.file.size}`} className="flex flex-wrap items-center gap-2 rounded border border-slate-200 bg-white px-2 py-1 text-xs">
+                    <span className="min-w-0 flex-1 truncate" title={x.file.name}>{x.file.name}</span>
+                    <span className="text-slate-500">{(x.file.size / 1048576).toFixed(1)} MB</span>
+                    <select value={x.callType} disabled={!!busy} aria-label="Call type"
+                      onChange={(e) => setCalls((cur) => cur.map((y) => (y === x ? { ...y, callType: e.target.value } : y)))}
+                      className={`rounded border px-1 py-0.5 ${x.callType ? "border-slate-300" : "border-amber-400 bg-amber-50"}`}>
+                      <option value="">Call type…</option>
+                      {CALL_TYPE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
+                    {!busy && <button type="button" onClick={() => setCalls((cur) => cur.filter((y) => y !== x))} className="text-slate-400 hover:text-red-700">Remove</button>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {(calls.length > 0 || sales.sales.length > 0) && (
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block text-sm">
+                  <span className="text-xs font-semibold text-slate-700">Which sale is it?</span>
+                  <select value={sale} disabled={!!busy} onChange={(e) => setSale(e.target.value)} className={field}>
+                    <option value="">{calls.length ? "Choose…" : "No call: check the sheet only"}</option>
+                    {calls.length > 0 && <option value="new">A new sale</option>}
+                    {sales.sales.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.client}{x.booked_date ? `, ${x.booked_date.split("-").reverse().join("/")}` : ""}
+                        {x.held + x.sent ? ` (${x.held + x.sent} recording${x.held + x.sent === 1 ? "" : "s"} on it)` : " (no recordings yet)"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {sale === "new" && calls.length > 0 && (
+                  <label className="block text-sm">
+                    <span className="text-xs font-semibold text-slate-700">Client surname (for the sale on your board)</span>
+                    <input value={surname} onChange={(e) => setSurname(e.target.value)} disabled={!!busy} maxLength={200}
+                      placeholder="e.g. Smith" className={field} />
+                  </label>
+                )}
+              </div>
+            )}
+            {sales.sales.length > 0 && calls.length === 0 && (
+              <p className="mt-2 text-xs text-slate-500">Already dropped the call on your board? Choose that sale above instead of adding it again.</p>
+            )}
+            {callProblem && <p className="mt-2 text-xs text-amber-800">{callProblem}</p>}
+          </fieldset>
+        )}
+
         <div className="space-y-2 text-sm">
           <label className="flex items-start gap-2">
             <input type="checkbox" className="mt-1" checked={presented} onChange={(e) => setPresented(e.target.checked)} />
@@ -284,7 +423,7 @@ function NewCheckForm() {
         <div className="flex items-center gap-3">
           <button type="submit" disabled={!!busy}
             className="rounded bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50">
-            {busy ?? "Run the check"}
+            {busy ?? (withCall ? "Send the sheet and the call" : "Run the check")}
           </button>
           <Link href={prev ? `/advice-check/${prev.id}` : "/advice-check"} className="text-sm text-slate-600 hover:underline">Cancel</Link>
         </div>

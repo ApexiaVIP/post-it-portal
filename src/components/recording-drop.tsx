@@ -8,13 +8,7 @@
  * recordings column, which then shows in Poz's listening pool.
  */
 import { useEffect, useRef, useState } from "react";
-
-const CHUNK = 4 * 1024 * 1024 - 1024;
-const AUDIO_EXT = /\.(wav|mp3|m4a|mp4|ogg|opus|flac|webm|amr|wma|aac)$/i;
-
-const CALL_TYPES: [string, string][] = [["fact_find", "FF - Fact Find"], ["advice", "AC - Advice Call"], ["one_call", "Both"]];
-
-interface Picked { file: File; callType: string }
+import { AUDIO_ACCEPT, CALL_TYPE_OPTIONS, isAudio, uploadRecordings, type PickedRecording } from "@/lib/reci/upload-recordings";
 
 export function RecordingDrop({ slug, dealId, onDone, label }: {
   slug: string;
@@ -23,7 +17,7 @@ export function RecordingDrop({ slug, dealId, onDone, label }: {
   label?: string;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const [files, setFiles] = useState<Picked[]>([]);
+  const [files, setFiles] = useState<PickedRecording[]>([]);
   const [surname, setSurname] = useState("");
   const [over, setOver] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
@@ -40,7 +34,7 @@ export function RecordingDrop({ slug, dealId, onDone, label }: {
   function add(list: FileList | null) {
     if (!list) return;
     const all = Array.from(list);
-    const audio = all.filter((f) => f.type.startsWith("audio/") || AUDIO_EXT.test(f.name));
+    const audio = all.filter(isAudio);
     setError(audio.length < all.length ? "Only call recordings can be added; other files were left out." : null);
     setFiles((cur) => {
       const have = new Set(cur.map((x) => `${x.file.name}|${x.file.size}`));
@@ -56,48 +50,14 @@ export function RecordingDrop({ slug, dealId, onDone, label }: {
     if (missing) { setError(missing); return; }
     setError(null);
     try {
-      const ids: number[] = [];
-      for (const [i, { file, callType }] of files.entries()) {
-        const label = files.length > 1 ? `Recording ${i + 1} of ${files.length}: ` : "";
-        setProgress(`${label}starting…`);
-        const r = await fetch(`/api/reci/${slug}/recordings`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ filename: file.name, mime_type: file.type, size_bytes: file.size, call_type: callType, deal_id: dealId ?? null }),
-        });
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-        if (j.other_seller && !confirm(
-          `${file.name} was recorded on ${j.other_seller}, not this seller's phone.\n\nAdd it to this board anyway?`,
-        )) {
-          throw new Error(`Stopped: that recording belongs to ${j.other_seller}. Open their board and add it there.`);
-        }
-        const total = Math.ceil(file.size / CHUNK);
-        for (let seq = 0; seq < total; seq++) {
-          setProgress(`${label}${Math.round((seq / total) * 100)}%`);
-          const pr = await fetch(`/api/reci/recordings/${j.id}/chunk?seq=${seq}`, {
-            method: "PUT", headers: { "Content-Type": "application/octet-stream" },
-            body: file.slice(seq * CHUNK, Math.min(file.size, (seq + 1) * CHUNK)),
-          });
-          if (!pr.ok) {
-            const pj = await pr.json().catch(() => ({}));
-            throw new Error(pj.error || `Upload failed (HTTP ${pr.status})`);
-          }
-        }
-        ids.push(j.id);
-      }
-      setProgress("Saving…");
-      const f = await fetch(`/api/reci/${slug}/recordings/finish`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ recording_ids: ids, deal_id: dealId ?? null, surname }),
+      const id = await uploadRecordings({
+        slug, files, dealId: dealId ?? null, surname, onProgress: setProgress,
+        confirmOtherSeller: (name, seller) => confirm(`${name} was recorded on ${seller}, not this seller's phone.\n\nAdd it to this board anyway?`),
       });
-      const fj = await f.json().catch(() => ({}));
-      if (!f.ok) throw new Error(fj.error || `HTTP ${f.status}`);
       setFiles([]);
       setSurname("");
       setProgress(null);
-      onDone(fj.deal_id);
+      onDone(id);
     } catch (e) {
       setProgress(null);
       setError(e instanceof Error ? e.message : "Upload failed");
@@ -118,7 +78,7 @@ export function RecordingDrop({ slug, dealId, onDone, label }: {
         </button>.
       </p>
       <p className="mt-1 text-xs text-slate-500">Download it from 3CX first. You can add more than one, e.g. the fact find and the sale call.</p>
-      <input ref={fileRef} type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.mp4,.ogg,.opus,.flac,.webm,.amr,.wma,.aac" className="hidden"
+      <input ref={fileRef} type="file" multiple accept={AUDIO_ACCEPT} className="hidden"
         onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
 
       {files.length > 0 && (
@@ -139,7 +99,7 @@ export function RecordingDrop({ slug, dealId, onDone, label }: {
                   onChange={(e) => setFiles((cur) => cur.map((y) => (y === x ? { ...y, callType: e.target.value } : y)))}
                   className={`rounded border px-1 py-0.5 ${x.callType ? "border-slate-300" : "border-amber-400 bg-amber-50"}`}>
                   <option value="">Call type…</option>
-                  {CALL_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  {CALL_TYPE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
                 {!busy && (
                   <button type="button" onClick={() => setFiles((cur) => cur.filter((y) => y !== x))}

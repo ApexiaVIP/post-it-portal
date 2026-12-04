@@ -22,11 +22,11 @@ export async function GET() {
   const r = await sql.query<{
     id: number; adviser_id: number | null; adviser_name: string | null; created_by: string; client_label: string;
     case_type: string; fact_find_date: string; status: string; presented: boolean; previous_id: number | null;
-    qa_case_id: number | null; created_at: string; finished_at: string | null; result: AdviceCheckResult | null;
+    qa_case_id: number | null; created_at: string; started_at: string | null; finished_at: string | null; result: AdviceCheckResult | null;
   }>(
     `SELECT k.id, k.adviser_id, a.name AS adviser_name, k.created_by, k.client_label, k.case_type,
             k.fact_find_date::text AS fact_find_date, k.status, k.presented, k.previous_id, k.qa_case_id,
-            k.created_at::text AS created_at, k.finished_at::text AS finished_at, k.result
+            k.created_at::text AS created_at, k.started_at::text AS started_at, k.finished_at::text AS finished_at, k.result
        FROM advice_checks k LEFT JOIN advisers a ON a.id = k.adviser_id
       WHERE k.deleted_at IS NULL
         AND ($1::boolean OR k.created_by = $2 OR ($3::int IS NOT NULL AND k.adviser_id = $3))

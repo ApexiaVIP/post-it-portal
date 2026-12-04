@@ -1280,3 +1280,42 @@ export async function sendQaReportReady(i: {
     return { sent: false, reason: e instanceof Error ? e.message : String(e) };
   }
 }
+
+/**
+ * To the seller when their advice check has run on the sheet and the
+ * sale's calls together (4 Dec 2026): they dropped both in and carried on.
+ */
+export async function sendAdviceCheckReady(i: {
+  to: string; checkId: number; client: string; seller: string | null;
+  ok: boolean; summary: string | null; error: string | null;
+}): Promise<{ sent: boolean; reason?: string }> {
+  const transporter = getTransporter();
+  if (!transporter) return { sent: false, reason: "no SMTP credentials" };
+  const base = (process.env.PUBLIC_DASHBOARD_URL || "https://post-it-portal.vercel.app").replace(/\/$/, "");
+  const addr = process.env.SMTP_USER || process.env.GMAIL_USER || "";
+  const first = (i.seller ?? "").trim().split(/\s+/)[0];
+  const link = `${base}/advice-check/${i.checkId}`;
+  const subject = i.ok ? `Advice check ready: ${i.client}` : `Advice check didn't finish: ${i.client}`;
+  const lines = i.ok ? [
+    `Hi${first ? ` ${first}` : ""},`,
+    "",
+    `Your advice check for ${i.client} has run on the sheet and the call.`,
+    "",
+    ...(i.summary ? [`Outcome: ${i.summary}.`, ""] : []),
+    `Open it: ${link}`,
+  ] : [
+    `Hi${first ? ` ${first}` : ""},`,
+    "",
+    `Your advice check for ${i.client} didn't finish.`,
+    "",
+    `Reason: ${i.error ?? "unknown"}`,
+    "",
+    `You can run it again from the check: ${link}`,
+  ];
+  try {
+    await transporter.sendMail({ from: `"Top Quote Systems" <${addr}>`, to: i.to, subject, text: lines.join("\n") });
+    return { sent: true };
+  } catch (e) {
+    return { sent: false, reason: e instanceof Error ? e.message : String(e) };
+  }
+}

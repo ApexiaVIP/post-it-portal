@@ -21,6 +21,7 @@ interface Row {
   previous_id: number | null;
   qa_case_id: number | null;
   created_at: string;
+  started_at: string | null;
   finished_at: string | null;
   summary: CheckSummary | null;
 }
@@ -40,13 +41,14 @@ function fmtDay(d: string): string {
   return new Date(d.length === 10 ? `${d}T12:00:00` : d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
-function StatusChip({ row }: { row: Pick<Row, "status" | "summary"> }) {
+function StatusChip({ row }: { row: Pick<Row, "status" | "summary"> & Partial<Pick<Row, "started_at" | "qa_case_id">> }) {
   if (row.status === "done" && row.summary) {
     return <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${READINESS_STYLE[row.summary.readiness]}`}>{row.summary.label}</span>;
   }
   const [text, cls] =
     row.status === "running" ? ["Checking", "bg-sky-100 text-sky-800"]
     : row.status === "failed" ? ["Didn't finish", "bg-red-100 text-red-800"]
+    : row.status === "draft" && row.started_at && row.qa_case_id ? ["Waiting for the call", "bg-sky-100 text-sky-800"]
     : row.status === "draft" ? ["Not run", "bg-slate-100 text-slate-600"]
     : ["Done", "bg-slate-100 text-slate-600"];
   return <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${cls}`}>{text}</span>;

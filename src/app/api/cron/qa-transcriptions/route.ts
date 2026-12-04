@@ -16,6 +16,7 @@ import { autoDraftNext } from "@/lib/qa/letter-run";
 import { autoStatementsNext } from "@/lib/qa/notes-run";
 import { autoRedLinesNext } from "@/lib/qa/red-lines-run";
 import { isQaBusy, markQaBusy } from "@/lib/qa/busy";
+import { autoAdviceNext } from "@/lib/advice/with-sale";
 
 export const dynamic = "force-dynamic";
 // @vercel/postgres sends each query as a fetch, and in a GET route that
@@ -35,18 +36,22 @@ export async function GET(req: Request) {
   const hourly = new Date().getUTCMinutes() < 5;
   if (!hourly && !(await isQaBusy())) return NextResponse.json({ ok: true, idle: true });
   await advanceTranscriptions();
+  // First, a seller's advice check waiting for its sale's calls (4 Dec 2026):
+  // the seller is waiting on it, and the sale's own checks then read the
+  // sheet it has read. One heavy step a run, so the rest wait for the next.
+  const advised = await autoAdviceNext();
   // A two-call sale with only its fact find call in gets the call 1 check
   // instead (27 Nov 2026).
-  const checked = (await autoCheckNext()) ?? (await autoCall1Next());
+  const checked = advised ? null : (await autoCheckNext()) ?? (await autoCall1Next());
   // The red lines, then the draft suitability report, follow on the next runs
   // after a check, so one run never has to fit them all inside the time limit.
-  const red = checked ? null : await autoRedLinesNext();
-  const drafted = checked || red ? null : await autoDraftNext();
+  const red = checked || advised ? null : await autoRedLinesNext();
+  const drafted = checked || advised || red ? null : await autoDraftNext();
   // Then the seller's advice check against the calls (23 Nov 2026), if one is linked.
-  const noted = checked || red || drafted ? null : await autoStatementsNext();
+  const noted = checked || advised || red || drafted ? null : await autoStatementsNext();
   const waiting = await sql`
     SELECT 1 FROM qa_calls WHERE status = 'transcribing' AND deleted_at IS NULL LIMIT 1`;
   const notedRan = !!noted?.status.startsWith("notes check");
-  if (checked || red || drafted || notedRan || waiting.rows.length > 0) await markQaBusy();
-  return NextResponse.json({ ok: true, checked, red, drafted, noted });
+  if (advised || checked || red || drafted || notedRan || waiting.rows.length > 0) await markQaBusy();
+  return NextResponse.json({ ok: true, advised, checked, red, drafted, noted });
 }
