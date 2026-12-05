@@ -204,7 +204,7 @@ export interface AdviceCheckResult {
 export type CheckStatus = "draft" | "running" | "done" | "failed";
 
 /** Guy's closing line, added to every check by the portal. */
-export const CLOSING_LINE = "This is a checking and drafting aid. The adviser is responsible for the advice and the record. Standards: Guy's advice summary of 3rd December 2026, ICOB SAF (current version), ICOBS 5.2 and 5.3, the Consumer Duty, and Openwork's feedback to TopQuote of 17th to 20th November 2026.";
+export const CLOSING_LINE = "This is a checking and drafting aid. The adviser is responsible for the advice and the record. Standards: Guy's advice summary of 3rd December 2026, ICOB SAF (current version), ICOBS 5.2 and 5.3, the Consumer Duty, and Openwork's feedback to TopQuote of 17th to 20th November 2026. Where the retired couple row applies, speak to Guy before recommending term cover.";
 
 export type Readiness = "doesnt_fit" | "speak_to_guy" | "no_recommendation" | "unclear" | "red_lines" | "missing" | "from_call" | "confirm" | "ready";
 
