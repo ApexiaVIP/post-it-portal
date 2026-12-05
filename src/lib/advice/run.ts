@@ -28,6 +28,7 @@ import {
   type AdviceCheckResult, type CheckCall, type RedLine,
 } from "./shared";
 import { carryForward, reconcileRedLines, repeatText, withoutExtras, type RepeatExtras } from "./repeat";
+import { GUIDANCE_NOTE, GUY_SUMMARY_TITLE, RULES_VERSION } from "./guidance";
 import {
   EMPTY_HUB, hubFilled, HUB_DROPDOWNS, HUB_NEEDS, HUB_NEED_LABEL, PROVIDER_REASONS, PROVIDER_REASON_LABEL,
   REPLACE_LOSSES, REPLACE_LOSS_LABEL, REPLACE_REASONS, REPLACE_REASON_LABEL, settleHub, theyNotOne, uncoveredRedLine, type HubDropdown,
@@ -49,8 +50,8 @@ The instructions above were written for a chat. In TopQuote's portal the adviser
 - fit says in one or two short sentences whether it fits. Anything that stops it fitting, or stops you telling, is also a red line, and the detail goes there, not in fit.
 - Part 0 comes first. If the recommendation does not fit the framework, the licence or the scenario sheet, say so plainly in fit, and return justification, statements and every list in hub empty: never write notes that make it look sound.
 - There are two stages, given with the case. BEFORE THE ADVICE CALL (a two call case not yet presented): produce Parts 0 and 1 only, and return justification, statements and every list in hub empty whatever else is asked, because it is too early for them. Use ON_ADVICE_CALL, never MISSING, for anything that can only happen on the advice call, such as the client's decision, the trust outcome, cheaper options shown, or telling the client about needs not met. What should already be on the sheet from the fact find, and the reasons for the sum assured and term, are MISSING if they aren't there. AFTER THE ADVICE CALL (a one call case, or a recommendation already presented): produce every part, and don't use ON_ADVICE_CALL.
-- After the advice call, if any gap check item is MISSING, the case is not ready to submit. Unless the adviser has asked for the notes on the parts that are complete, return justification, statements and every list in hub empty and stop there. If they have asked, write those parts with "[to complete after speaking to the client]" wherever a missing item is needed.
-- Triage. The adviser acts on red_lines, so they hold only the absolute priorities: what decides whether this case gets through Openwork's compliance check. Work them out yourself from the documents and this case. They are about whether the advice is within the licence and fits, the need (what the money is for, who relies on it and until when, in the client's words), the options and whether the client understood and accepted them, the reasons for the sum assured and term, whether it is affordable, the disclosures under CALL CHECKS, and what the client had to be told. Anything missing that Openwork's November 2026 expectations ask for in this case (for example the survivor's position, or savings left blank) is one too. Nobody expects a perfect sheet from an hour's conversation: a point that is adequately recorded but could be fuller, or wording that isn't exact, is never a red line. Before the advice call, nothing that can only happen on that call is a red line. The before call 2 and before submission checklist is never a red line or a gap. A need is dealt with if it is identified, already covered, or discounted with a reason: any one is enough. Normally there are three to five, most serious first, and none is a good answer. Each line is one thing to do, in plain words the adviser can act on, with no section numbers and no more than 25 words; the gap check carries the detail. Before the advice call, premiums recommended that come to less than the budget while an identified need is left uncovered, or cover was cut back to fit it, with no reason on the sheet, are a red line with items empty (TopQuote's guide: under budget with a need left uncovered is a fail). Put points that one question or one entry on the sheet would settle into a single line. Use ASK_CLIENT for what only the client can answer, FIX_SHEET for what the adviser only has to write down or fill in, SPEAK_TO_GUY for what goes to Guy. These items are always red lines when MISSING: ${ALWAYS_RED.join(", ")}. Anything else missing that isn't an absolute priority is a smaller gap: it stays in the gap check and, if the client has to be asked, goes in questions.
+- After the advice call, if there is any red line, the case is not ready to submit. Unless the adviser has asked for the notes on the parts that are complete, return justification, statements and every list in hub empty and stop there. If they have asked, or there are only smaller gaps, write those parts with "[to complete after speaking to the client]" wherever a missing item is needed.
+- Triage. The adviser acts on red_lines, so they hold only the absolute priorities: what decides whether this case gets through Openwork's compliance check. Work them out yourself from the documents and this case. They are the tests in Guy's summary of 3rd December 2026 above, and the disclosures under CALL CHECKS. What Openwork's November 2026 expectations ask for beyond those tests (for example the survivor's position, or savings left blank) is a smaller gap, unless without it one of the tests can't be shown at all. Nobody expects a perfect sheet from an hour's conversation: a point that is adequately recorded but could be fuller, or wording that isn't exact, is never a red line. Before the advice call, nothing that can only happen on that call is a red line. The before call 2 and before submission checklist is never a red line or a gap. A need is dealt with if it is identified, already covered, or discounted with a reason: any one is enough. Normally there are three to five, most serious first, and none is a good answer. Each line is one thing to do, in plain words the adviser can act on, with no section numbers and no more than 25 words; the gap check carries the detail. Before the advice call, premiums recommended that come to less than the budget while an identified need is left uncovered, or cover was cut back to fit it, with no reason on the sheet, are a red line with items empty (TopQuote's guide: under budget with a need left uncovered is a fail). Put points that one question or one entry on the sheet would settle into a single line. Use ASK_CLIENT for what only the client can answer, FIX_SHEET for what the adviser only has to write down or fill in, SPEAK_TO_GUY for what goes to Guy. These items are always red lines when MISSING: ${ALWAYS_RED.join(", ")}. Anything else missing that isn't an absolute priority is a smaller gap: it stays in the gap check and, if the client has to be asked, goes in questions.
 - Only an answer on the sheet, or in the recommendation and reasons field, shows that something happened. What the guides, the scripts or the printed wording of a question say should happen, or any figure printed in a question, is never evidence that it did. Don't write it as said or done: for example, don't say how the budget was set, or name the Statutory Sick Pay figure, unless the adviser recorded it. Where the adviser recorded that they told or explained something without saying what they said, write it no fuller than they did ("I told them what that means after 4 weeks off sick") and never fill in what it would have been. Say a thing was offered, shown or could have fitted the budget only where the adviser says so. Recommended, quoted, shown and talked through are different things, so keep the adviser's word for each option: cover they say they recommended is never written as quoted, or the other way round.
 - Parts 2 and 3 have to show why the advice was given, policy by policy: the client's own reason (for example to clear the mortgage, or to replace the pension income the survivor would lose), who relies on it and until when, how the sum assured and term follow from that reason, what else was considered and why it wasn't recommended, and that the client understood and agreed. Show that it matches the documents, with the section in Part 2 only. Only what the sheet or the recommendation and reasons field shows: never supply a reason the client didn't give.
 - On the online form, "Partner's details given by Life 1 on their behalf: No" with Life 2 filled in means the partner gave their own details, so the joint fact find is RECORDED and the lines about missing details don't apply.
@@ -298,6 +299,8 @@ export async function runAdviceCheck(id: number): Promise<void> {
     const c = r.rows[0];
     if (!c) return;
     const standards = await loadAdviceStandards(c.case_type, c.fact_find_date);
+    // Guy's summary of 3 Dec 2026 is in the code rather than the rulesets, so add it to the list.
+    standards.used.splice(1, 0, { doc: "advice_summary", title: GUY_SUMMARY_TITLE, effective_from: RULES_VERSION, call_date: null });
     await sql`UPDATE advice_checks SET standards = ${JSON.stringify(standards.used)}::jsonb WHERE id = ${id}`;
 
     const sheet = c.sheet_text ?? await readSheet(c, client, uk.model, standards.blankSheet);
@@ -308,9 +311,11 @@ export async function runAdviceCheck(id: number): Promise<void> {
     const prev = await earlierCheck(c.previous_id);
     const stageChanged = !!prev && (prev.result.stage ?? stageOf(c)) !== stageOf(c);
     const newCalls = !!prev && calls.some((k) => !(prev.result.calls ?? []).some((u) => u.id === k.id));
-    const repeat = prev ? repeatText(prev.id, prev.result, prev.sheet_text, sheet, { stageChanged, newCalls }) : "";
+    // An earlier check run before Guy's summary of 3 Dec 2026 applied can let go of red lines that no longer are.
+    const olderRules = !!prev && prev.result.rules !== RULES_VERSION;
+    const repeat = prev ? repeatText(prev.id, prev.result, prev.sheet_text, sheet, { stageChanged, newCalls, olderRules }) : "";
 
-    const system = `${standards.instructions.trim()}\n\n${PORTAL_NOTE}\n\nTHE REFERENCE DOCUMENTS\n\n${standards.text}`;
+    const system = `${standards.instructions.trim()}\n\n${GUIDANCE_NOTE}\n\n${PORTAL_NOTE}\n\nTHE REFERENCE DOCUMENTS\n\n${standards.text}`;
     const { data, usage } = await runCheck(
       client, uk.model, system, calls.length ? buildTranscriptText(calls) : "", caseText(c, sheet, calls.length > 0, repeat),
       prev ? RepeatCheckOutput : AdviceCheckOutput, undefined,
@@ -320,13 +325,14 @@ export async function runAdviceCheck(id: number): Promise<void> {
     let result: AdviceCheckResult;
     if (prev) {
       const out = data as AdviceCheckResult & RepeatExtras;
-      const carry = carryForward(prev.result, out, { stageChanged });
+      const carry = carryForward(prev.result, out, { stageChanged, olderRules });
       result = reconcileRedLines(prev.id, prev.result, settle(c, withoutExtras(carry.result), sheet), out.earlier ?? [], {
         stageChanged, newCalls, reopened: carry.reopened, carried: carry.carried, fitKept: carry.fitKept,
       });
     } else {
       result = settle(c, data, sheet);
     }
+    result.rules = RULES_VERSION;
     result.calls = calls.map(checkCall);
     if (!calls.length) result.from_call = [];
     const done = await sql<{ qa_case_id: number | null }>`

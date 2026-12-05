@@ -23,7 +23,7 @@ import {
 
 /** What the model adds on a repeat (RepeatCheckOutput). */
 export interface RepeatExtras {
-  earlier: { n: number; cleared: boolean; why: string }[];
+  earlier: { n: number; cleared: boolean; why: string; no_longer_red?: boolean }[];
   reopened: { item: GapItem; because: string }[];
   fit_changed_because: string;
 }
@@ -90,7 +90,7 @@ const MAX_CHANGED_LINES = 150;
 /** The earlier check and what changed since, for the model. */
 export function repeatText(
   prevId: number, prev: AdviceCheckResult, prevSheet: string | null, sheet: string,
-  o: { stageChanged: boolean; newCalls: boolean },
+  o: { stageChanged: boolean; newCalls: boolean; olderRules?: boolean },
 ): string {
   const lines = prev.red_lines.length
     ? prev.red_lines.map((x, i) => `${i + 1}. ${x.action} (${RED_LINE_KIND_LABEL[x.kind]}${x.items.length ? `; gap check: ${x.items.join(", ")}` : ""})`).join("\n")
@@ -116,6 +116,9 @@ export function repeatText(
     o.stageChanged ? "The recommendation has now been presented, so this check is after the advice call where the earlier one was before it." : "",
     o.newCalls ? "The sale's recorded call is new since the earlier check." : "",
   ].filter(Boolean).join(" ");
+  const rules = o.olderRules
+    ? `- The earlier check was run before Guy's advice summary of 3rd December 2026 applied, under stricter rules. That change bears on every item: judge each earlier red line and missing item against the summary. An earlier red line that isn't a red line under it (for example a whole of life illustration, a referral, a retirement income figure or savings left blank) is cleared with no_longer_red true and why saying so in a few words; its items stay in the gap check as smaller gaps. An item the earlier check had as missing may now be recorded. Never make anything stricter because of the change.\n`
+    : "";
 
   return `THIS IS A REPEAT
 The adviser ran this check before (check ${prevId}), put right what they could, answered the red lines and ran it again. A repeat only changes what has changed since, so the adviser can see their answers clear the red lines:
@@ -124,7 +127,7 @@ The adviser ran this check before (check ${prevId}), put right what they could, 
 - If something specific is still needed, the red line stays: carry it into red_lines with earlier set to its number, and say only what is still needed, never what has already been answered. Don't ask for more detail on a point the answer has settled.
 - A new red line (earlier 0) is only for a problem a change since raises${alsoNew ? ", or what the new stage or call raises" : ""}, with that change in new_because. Don't turn a smaller gap the earlier check left out of its red lines into one, and don't reword or split an earlier red line into new ones.
 - Keep the fit as the earlier check had it unless a change bears on it. If it is worse, give the change in fit_changed_because.
-${alsoNew ? `- ${alsoNew}\n` : ""}
+${alsoNew ? `- ${alsoNew}\n` : ""}${rules}
 THE EARLIER CHECK (check ${prevId})
 Fit: ${prev.part0.fit.result}. ${prev.part0.fit.explanation}
 Its red lines, numbered:
@@ -145,7 +148,7 @@ const FIT_RANK: Record<Fit, number> = { FITS: 0, CANNOT_TELL: 1, DOES_NOT_FIT: 2
  * fit only gets worse for a reason.
  */
 export function carryForward<T extends AdviceCheckResult>(
-  prev: AdviceCheckResult, out: T & Partial<RepeatExtras>, o: { stageChanged: boolean },
+  prev: AdviceCheckResult, out: T & Partial<RepeatExtras>, o: { stageChanged: boolean; olderRules?: boolean },
 ): { result: T; carried: GapItem[]; fitKept: boolean; reopened: Set<GapItem> } {
   const reopened = new Set((out.reopened ?? []).filter((x) => x.because?.trim()).map((x) => x.item));
   const keep: GapStatus[] = o.stageChanged ? SETTLED : [...SETTLED, "ON_ADVICE_CALL"];
@@ -165,6 +168,8 @@ export function carryForward<T extends AdviceCheckResult>(
   // An earlier red line the check clears is answered, so its items are no
   // longer missing, unless a line still open asks about the same item. Done
   // here, before the always-red rule, so an answered need doesn't come back.
+  // One let go only because the rules got looser (5 Dec 2026) wasn't
+  // answered: its items stay as they are, as smaller gaps.
   const prevLines = prev.red_lines ?? [];
   const lines = out.red_lines as RedLine[];
   const cleared = (out.earlier ?? []).filter((e) => e.cleared && prevLines[e.n - 1] && !lines.some((x) => x.earlier === e.n));
@@ -174,6 +179,7 @@ export function carryForward<T extends AdviceCheckResult>(
     ...lines.filter((x) => !clearedNs.has(x.earlier ?? 0)).flatMap((x) => x.items),
   ]);
   for (const e of cleared) {
+    if (o.olderRules && e.no_longer_red) continue;
     for (const it of prevLines[e.n - 1].items) {
       const i = gaps.findIndex((g) => g.item === it);
       if (i >= 0 && gaps[i].status === "MISSING" && !asked.has(it)) {

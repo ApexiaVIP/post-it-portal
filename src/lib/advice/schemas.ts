@@ -26,9 +26,9 @@ const RedLine = z.object({
 export const AdviceCheckOutput = z.object({
   part0: z.object({
     rows: z.array(z.enum(SCENARIO_ROWS)).describe("The scenario sheet rows this case matches, the main one first. Empty if it fits none."),
-    verdict: z.enum(VERDICTS).describe("CAN_ADVISE: within licence. CAN_ADVISE_IF: within licence if the row's conditions are met (say which in summary). SPEAK_TO_GUY: the retired couple row, a case that fits no row, or anything else the instructions send to Guy. CANNOT_ADVISE: outside the licence, for example a legacy need for term cover."),
+    verdict: z.enum(VERDICTS).describe("CAN_ADVISE: within licence. CAN_ADVISE_IF: within licence if the row's conditions are met (say which in summary). SPEAK_TO_GUY: a case that fits no row, or anything else that still has to go to Guy under his summary of 3rd December 2026 (the retired couple row no longer does on its own). CANNOT_ADVISE: outside the licence, for example a legacy need for term cover."),
     summary: z.string().describe("One or two lines: which row this is and what it means for this case"),
-    speak_to_guy: z.boolean().describe("True whenever the adviser must speak to Guy before presenting, including every time the retired couple row applies"),
+    speak_to_guy: z.boolean().describe("True whenever the adviser must speak to Guy before presenting. Not for the retired couple row, or a need with no end date, on their own"),
     recommendation: z.array(z.object({
       policy: z.string().describe("Which policy on the sheet, e.g. Policy 1"),
       lives: z.string().describe("First name(s) of who it covers"),
@@ -137,6 +137,7 @@ export const RepeatCheckOutput = AdviceCheckOutput.extend({
     n: z.number().int().describe("The earlier red line's number"),
     cleared: z.boolean().describe("True if what the adviser changed or answered settles it well enough for Openwork's compliance check"),
     why: z.string().describe("If cleared, what settled it, in a few words. If not, only what is still needed, as one thing the adviser can act on, 25 words at most"),
+    no_longer_red: z.boolean().describe("True only when told the earlier check ran under the earlier rules, and it is cleared because it isn't a red line under Guy's summary of 3rd December 2026, not because it was answered. Otherwise false"),
   })).describe("One entry for each of the earlier check's red lines, in order"),
   reopened: z.array(z.object({
     item: z.enum(GAP_ITEMS),

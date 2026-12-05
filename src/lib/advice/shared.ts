@@ -60,7 +60,7 @@ export const GAP_LABEL: Record<GapItem, string> = {
   budget: "Budget: the figure, how it was set, agreement if the premium is above it",
   sum_assured: "Sum assured: the reason, tied to the need",
   term: "Term: the reason, tied to when the need ends",
-  lifelong_need: "A need with no fixed end: whole of life illustration, decision and referral",
+  lifelong_need: "A need with no fixed end: how the cover meets it or is a step towards it, and what is left",
   trust: "Trust for single life plans",
   cheaper_options: "Cheaper options discussed",
   declined: "Anything the client declined to share",
@@ -70,11 +70,13 @@ export const GAP_LABEL: Record<GapItem, string> = {
 
 /**
  * The red lines (Jimmy, Guy and Poz, 24 Nov 2026: pick out the absolute
- * priorities, don't list everything). The check works them out for each case.
- * These few, the need, the options and the reasons Openwork has failed cases
- * on, are always red lines when missing, so they can't be left off.
+ * priorities, don't list everything). The check works them out for each case,
+ * from Guy's advice summary of 3 Dec 2026 (guidance.ts). These few, the need
+ * and the reasons for the sum and term, are always red lines when missing, so
+ * they can't be left off. The lifelong need came off on 5 Dec 2026: Guy's
+ * summary allows a term plan as a step towards it.
  */
-export const ALWAYS_RED: readonly GapItem[] = ["need_in_words", "dependants", "lifelong_need", "sum_assured", "term"];
+export const ALWAYS_RED: readonly GapItem[] = ["need_in_words", "dependants", "sum_assured", "term"];
 export const RED_LINE_KINDS = ["ASK_CLIENT", "FIX_SHEET", "SPEAK_TO_GUY"] as const;
 export type RedLineKind = (typeof RED_LINE_KINDS)[number];
 export const RED_LINE_KIND_LABEL: Record<RedLineKind, string> = {
@@ -184,6 +186,8 @@ export interface AdviceCheckResult {
   red_lines: RedLine[];
   /** On a repeat: what happened to the earlier check's red lines (Poz, 4 Dec 2026). */
   repeat?: RepeatInfo;
+  /** The rules it was run under (guidance.ts); missing on checks before 5 Dec 2026. */
+  rules?: string;
   questions: string[];
   not_on_sheet: { statement: string; note: string }[];
   /** Only on a check that read the sale's call. */
@@ -200,7 +204,7 @@ export interface AdviceCheckResult {
 export type CheckStatus = "draft" | "running" | "done" | "failed";
 
 /** Guy's closing line, added to every check by the portal. */
-export const CLOSING_LINE = "This is a checking and drafting aid. The adviser is responsible for the advice and the record. Standards: ICOB SAF (current version), Openwork's feedback to TopQuote of 17th to 20th November 2026, ICOBS 5.3 and the Consumer Duty. Where the retired couple row applies, speak to Guy before recommending term cover.";
+export const CLOSING_LINE = "This is a checking and drafting aid. The adviser is responsible for the advice and the record. Standards: Guy's advice summary of 3rd December 2026, ICOB SAF (current version), ICOBS 5.2 and 5.3, the Consumer Duty, and Openwork's feedback to TopQuote of 17th to 20th November 2026.";
 
 export type Readiness = "doesnt_fit" | "speak_to_guy" | "no_recommendation" | "unclear" | "red_lines" | "missing" | "from_call" | "confirm" | "ready";
 
