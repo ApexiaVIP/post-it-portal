@@ -90,6 +90,10 @@ const VERSIONS = [
   // may affect what can be recommended. Guy's Word copy (22 Nov) matches it. The call guides were reissued
   // on 20 Nov too (above).
   { doc: "factfind_sheet", from: "2026-11-20", title: "TopQuote Fact Find sheet (completed by the adviser on the call), issued 20 Nov 2026", file: "factfind_sheet_2026-11-20.txt", source: "TopQuote_FactFind_Sheet_20.11.26_FORMATTED.pdf", sort: 4, applies: "all", datedBy: "fact_find" },
+  // Sent by James Evans on 9 Dec 2026 (Poz copied), in use for fact finds from 10 Dec: the 20 Nov sheet reformatted
+  // with tick boxes and a field for each figure, will or trust "already got / to be done", and in the needs table
+  // "Health / Declined: YES / NO" where "Considered and discounted: reason" was. Still headed 20 Nov 2026.
+  { doc: "factfind_sheet", from: "2026-12-10", title: "TopQuote Fact Find sheet (completed by the adviser on the call), reformatted with tick boxes, in use from 10 Dec 2026 (still headed 20 Nov 2026)", file: "factfind_sheet_2026-12-10.txt", source: "TopQuote_FactFind_Sheet_20.11.26_REFORMATTED.docx", sort: 4, applies: "all", datedBy: "fact_find" },
 
   // The advice check only (Guy, 22 Nov 2026).
   { doc: "advice_framework", from: "2026-05-11", title: "Openwork ICOB Suitable Advice Framework v55 (11 May 2026)", file: "advice_framework_2026-05-11.txt", source: "ICOB Suitable Advice Framework v55 11.05.26.pdf", sort: 5, applies: "advice_check", datedBy: "fact_find" },
