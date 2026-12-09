@@ -41,6 +41,11 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   // The sale's transcribed calls, so the check can be run again with them.
   const calls = c.qa_case_id ? (await readyCalls(c.qa_case_id, false)).map(checkCall) : [];
 
+  // The sale it is linked to, so a repeat can add a new call to the same sale (Hayder, 9 Dec 2026).
+  const linkedDeal = c.qa_case_id
+    ? (await sql<{ deal_id: number | null }>`SELECT deal_id FROM qa_cases WHERE id = ${c.qa_case_id}`).rows[0]?.deal_id ?? null
+    : null;
+
   const { usage, standards, ...check } = c;
   return NextResponse.json({
     check,
@@ -48,6 +53,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     previous: prev ? { id: prev.id, created_at: prev.created_at, gaps: prev.result?.gaps ?? [] } : null,
     next_id: next.rows[0]?.id ?? null,
     calls_ready: calls,
+    linked_deal_id: linkedDeal,
     against_calls: stmts && (stmts.status !== "done" || stmts.result?.from_check === c.id) ? stmts : null,
     me: { reviewer: u.reviewer },
     ...(u.reviewer ? { cost_usd: runCostUsd(usage), standards } : {}),

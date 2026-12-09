@@ -10,6 +10,10 @@
  * they go on the sale, which is sent to be transcribed, and the check runs
  * on the sheet and the call together once the call is in. The seller is
  * emailed then, so they can drop both in and carry on.
+ *
+ * Running it again can bring a call too, e.g. the advice call after the fact
+ * find check (Hayder, 9 Dec 2026). A recording dropped in the sheet box goes
+ * to the call box instead of failing at the end.
  */
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
@@ -66,7 +70,9 @@ function NewCheckForm() {
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // The sale's call recording(s), new checks only.
+  const [notice, setNotice] = useState<string | null>(null);
+  // The sale's call recording(s). On a repeat linked to a sale, only that sale.
+  const [linkedDeal, setLinkedDeal] = useState<number | null>(null);
   const [sales, setSales] = useState<Sales | null>(null);
   const [calls, setCalls] = useState<PickedRecording[]>([]);
   const [sale, setSale] = useState("");
@@ -82,6 +88,7 @@ function NewCheckForm() {
           const j = await r.json();
           const c = j.check as Prefill;
           setPrev(c);
+          setLinkedDeal(typeof j.linked_deal_id === "number" ? j.linked_deal_id : null);
           setClient(c.client_label); setCaseType(c.case_type); setDate(c.fact_find_date);
           setRec(c.recommendation); setPresented(c.presented || after); setNotesAnyway(c.notes_anyway);
           setTyped(c.sheet_text ?? "");
@@ -94,33 +101,61 @@ function NewCheckForm() {
   }, [from, after]);
 
   // The seller's board and open sales, once we know whose case it is.
-  const salesFor = reviewer ? adviserId : "own";
+  const salesFor = prev ? (reviewer ? String(prev.adviser_id ?? "") : "own") : reviewer ? adviserId : "own";
   useEffect(() => {
-    if (loading || from || !salesFor) { setSales(null); return; }
+    if (loading || !salesFor) { setSales(null); return; }
     let live = true;
     const q = reviewer ? `?adviser_id=${encodeURIComponent(salesFor)}` : "";
     fetch(`/api/advice-check/sales${q}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null)).catch(() => null)
       .then((j: Sales | null) => { if (live) setSales(j); });
     return () => { live = false; };
-  }, [loading, from, reviewer, salesFor]);
+  }, [loading, reviewer, salesFor]);
+
+  // A repeat linked to a sale adds calls to that sale only.
+  useEffect(() => {
+    if (linkedDeal && sales?.sales.some((x) => x.id === linkedDeal)) setSale(String(linkedDeal));
+  }, [linkedDeal, sales]);
+  const linkedSale = linkedDeal ? sales?.sales.find((x) => x.id === linkedDeal) ?? null : null;
+  const callBox = !!sales?.can_upload && (!linkedDeal || !!linkedSale);
+
+  function takeCalls(all: File[]) {
+    setCalls((cur) => {
+      const have = new Set(cur.map((x) => `${x.file.name}|${x.file.size}`));
+      return [...cur, ...all.filter((f) => !have.has(`${f.name}|${f.size}`)).map((file) => ({ file, callType: "" }))];
+    });
+  }
 
   function addCalls(list: FileList | null) {
     if (!list) return;
     const all = Array.from(list);
     const audio = all.filter(isAudio);
     setError(audio.length < all.length ? "Only call recordings go in the call box; other files were left out." : null);
-    setCalls((cur) => {
-      const have = new Set(cur.map((x) => `${x.file.name}|${x.file.size}`));
-      return [...cur, ...audio.filter((f) => !have.has(`${f.name}|${f.size}`)).map((file) => ({ file, callType: "" }))];
-    });
+    takeCalls(audio);
   }
 
   function addFiles(list: FileList | null) {
     if (!list) return;
     // Copied now: the list empties as soon as the file box is cleared for the next pick.
     const picked = Array.from(list);
-    setFiles((f) => [...f, ...picked].slice(0, 20));
+    const audio = picked.filter(isAudio);
+    const sheet = picked.filter((f) => !isAudio(f) && (f.type.startsWith("image/") || f.type === "application/pdf" || /\.(jpe?g|png|webp|heic|heif|pdf)$/i.test(f.name)));
+    const other = picked.filter((f) => !isAudio(f) && !sheet.includes(f));
+    setNotice(null);
+    setError(null);
+    if (audio.length) {
+      const names = audio.map((f) => f.name).join(", ");
+      if (callBox) {
+        takeCalls(audio);
+        setNotice(`${names} is a call recording, so it's gone in the call box below. Choose its call type and the sale there.`);
+      } else {
+        setError(`${names} is a call recording. Only the sheet goes in this box: drop the call on the sale on your RECI board and the check reads it from there.`);
+      }
+    }
+    if (other.length) {
+      setError(`Couldn't use ${other.map((f) => f.name).join(", ")}. The sheet goes in as JPEG or PNG photos, or a PDF.`);
+    }
+    if (sheet.length) setFiles((f) => [...f, ...sheet].slice(0, 20));
   }
 
   // A repeat with new photos and the last reading left as it was: the photos
@@ -133,7 +168,8 @@ function NewCheckForm() {
     .filter((a) => a.answer);
   const noHow = answered.find((a) => !a.how);
   const chosen = sales?.sales.find((x) => String(x.id) === sale) ?? null;
-  const withCall = !prev && !!sales?.can_upload && (calls.length > 0 || !!chosen);
+  // A repeat already linked to its sale reads that sale's calls anyway: only new recordings go through the call box.
+  const withCall = callBox && (calls.length > 0 || (!!chosen && !linkedDeal));
   const callProblem = !withCall ? null
     : calls.some((x) => !x.callType) ? "Choose the call type for each recording."
     : !sale ? "Say which sale the recording is for."
@@ -146,7 +182,7 @@ function NewCheckForm() {
     setError(null);
     if (files.length === 0 && !typed.trim() && answered.length === 0) { setError("Upload the pages of your sheet, or type it in."); return; }
     if (noHow) { setError(`Say how you dealt with red line ${noHow.n}.`); return; }
-    if (prev && files.length === 0 && answered.length === 0 && !notes.trim() && typed.trim() === (prev.sheet_text ?? "").trim()) {
+    if (prev && files.length === 0 && answered.length === 0 && !notes.trim() && !withCall && typed.trim() === (prev.sheet_text ?? "").trim()) {
       setError(lines.length ? "Answer the red lines you can, or change the sheet, before you run it again." : "Change the sheet before you run it again.");
       return;
     }
@@ -313,7 +349,7 @@ function NewCheckForm() {
 
         <div>
           <p className="text-sm font-semibold">Your completed Fact Find sheet</p>
-          <p className="text-xs text-slate-600">Photos or a scan of every page, both sides, sharp enough to read every figure. A phone photo is fine. If your writing won&apos;t be readable, type it below instead. Only the sheet: no call recordings, no emails from Openwork.</p>
+          <p className="text-xs text-slate-600">Photos or a scan of every page, both sides, sharp enough to read every figure. A phone photo is fine. If your writing won&apos;t be readable, type it below instead. Only the sheet: no emails from Openwork. Call recordings go in the call box below.</p>
           <p className="mt-1 text-xs text-slate-600">
             <span className="font-semibold">Your recommendation and reasons are read from pages 7, 8 and 9</span> (Policy 1, 2 and 3, for each person),
             so fill those in first. Pages 7 and 8 are the front and back of one page.
@@ -361,13 +397,16 @@ function NewCheckForm() {
           <textarea id="rec" rows={3} maxLength={6000} value={rec} onChange={(e) => setRec(e.target.value)} className={field} />
         </div>
 
-        {!prev && sales?.can_upload && (
+        {sales && callBox && (
           <fieldset className="rounded-lg border border-slate-200 bg-slate-50 p-4">
-            <legend className="px-1 text-sm font-semibold">The call recording (optional)</legend>
+            <legend className="px-1 text-sm font-semibold">{prev ? "Add a call recording (optional)" : "The call recording (optional)"}</legend>
             <p className="text-xs text-slate-600">
-              Add the call from 3CX and the check reads it with your sheet, so what the call covers comes off the list. It waits while
+              {prev ? "Add any call the last check didn't have (for example the advice call) from 3CX" : "Add the call from 3CX"} and the check reads it with your sheet, so what the call covers comes off the list. It waits while
               the call is transcribed (usually 10 to 20 minutes), then runs by itself and emails you. You can carry on with something else.
             </p>
+            {linkedSale && (
+              <p className="mt-1 text-xs text-slate-600">This case is on the sale for {linkedSale.client}: the recording goes on that sale, and the check reads the calls already on it as well.</p>
+            )}
             <input type="file" multiple accept={AUDIO_ACCEPT} disabled={!!busy}
               onChange={(e) => { addCalls(e.target.files); e.target.value = ""; }}
               className="mt-2 block w-full text-sm file:mr-3 file:rounded file:border-0 file:bg-white file:px-3 file:py-1.5 file:text-sm" />
@@ -392,10 +431,10 @@ function NewCheckForm() {
               <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block text-sm">
                   <span className="text-xs font-semibold text-slate-700">Which sale is it?</span>
-                  <select value={sale} disabled={!!busy} onChange={(e) => setSale(e.target.value)} className={field}>
+                  <select value={sale} disabled={!!busy || !!linkedSale} onChange={(e) => setSale(e.target.value)} className={field}>
                     <option value="">{calls.length ? "Choose…" : "No call: check the sheet only"}</option>
-                    {calls.length > 0 && <option value="new">A new sale</option>}
-                    {sales.sales.map((x) => (
+                    {calls.length > 0 && !linkedSale && <option value="new">A new sale</option>}
+                    {(linkedSale ? [linkedSale] : sales.sales).map((x) => (
                       <option key={x.id} value={x.id}>
                         {x.client}{x.booked_date ? `, ${x.booked_date.split("-").reverse().join("/")}` : ""}
                         {x.held + x.sent ? ` (${x.held + x.sent} recording${x.held + x.sent === 1 ? "" : "s"} on it)` : " (no recordings yet)"}
@@ -412,7 +451,7 @@ function NewCheckForm() {
                 )}
               </div>
             )}
-            {sales.sales.length > 0 && calls.length === 0 && (
+            {sales.sales.length > 0 && calls.length === 0 && !linkedSale && (
               <p className="mt-2 text-xs text-slate-500">Already dropped the call on your board? Choose that sale above instead of adding it again.</p>
             )}
             {callProblem && <p className="mt-2 text-xs text-amber-800">{callProblem}</p>}
@@ -442,6 +481,7 @@ function NewCheckForm() {
           The check reads your photos in London and leaves those details out of what it keeps, and the photos are deleted once read.
         </p>
 
+        {notice && <p className="text-sm text-teal-800">{notice}</p>}
         {error && <p className="text-sm text-red-700">{error}</p>}
         <div className="flex items-center gap-3">
           <button type="submit" disabled={!!busy}
