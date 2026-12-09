@@ -74,9 +74,11 @@ export const GAP_LABEL: Record<GapItem, string> = {
  * from Guy's advice summary of 3 Dec 2026 (guidance.ts). These few, the need
  * and the reasons for the sum and term, are always red lines when missing, so
  * they can't be left off. The lifelong need came off on 5 Dec 2026: Guy's
- * summary allows a term plan as a step towards it.
+ * summary allows a term plan as a step towards it. The trust outcome went on
+ * on 9 Dec 2026 (Pauline): missing only after the advice call, as before it
+ * the trust is for the advice call.
  */
-export const ALWAYS_RED: readonly GapItem[] = ["need_in_words", "dependants", "sum_assured", "term"];
+export const ALWAYS_RED: readonly GapItem[] = ["need_in_words", "dependants", "sum_assured", "term", "trust"];
 export const RED_LINE_KINDS = ["ASK_CLIENT", "FIX_SHEET", "SPEAK_TO_GUY"] as const;
 export type RedLineKind = (typeof RED_LINE_KINDS)[number];
 export const RED_LINE_KIND_LABEL: Record<RedLineKind, string> = {
@@ -95,6 +97,82 @@ export const FROM_CALL_LABEL: Record<FromCallKind, string> = {
   ADD: "Add to the sheet",
   CORRECT: "Correct the sheet",
 };
+
+/**
+ * What the calls hold (Pauline, 9 Dec 2026): how many recordings the check
+ * read, whether together they hold the whole fact find and advice
+ * conversations, what seems to be missing and any mandatory disclosure not
+ * given in full, so everyone can see what the outcome was based on.
+ */
+export const CALL_COVERAGE = ["COMPLETE", "PARTLY", "NOT_ON_THE_CALLS", "NOT_YET"] as const;
+export type CallCoverage = (typeof CALL_COVERAGE)[number];
+export const CALL_COVERAGE_LABEL: Record<CallCoverage, string> = {
+  COMPLETE: "Complete",
+  PARTLY: "Partly",
+  NOT_ON_THE_CALLS: "Not on the calls",
+  NOT_YET: "Not yet (before the advice call)",
+};
+export interface CallsReview {
+  fact_find: CallCoverage;
+  advice: CallCoverage;
+  missing: string[];
+  disclosures: { disclosure: string; status: "MISSING" | "PARTIAL" | "WRONG"; note: string }[];
+}
+
+/**
+ * The suitability report check (Pauline, 9 Dec 2026): before issuing it, the
+ * seller drops the report from ConcertHub in and the check compares it with
+ * the sheet, the recommendation, the advice call and the SAF, and lists what
+ * to fix first. The report itself is never stored.
+ */
+export const SR_VERDICTS = ["READY_TO_ISSUE", "FIX_FIRST"] as const;
+export const SR_TERMS = ["MATCHES", "DIFFERS", "CANNOT_TELL"] as const;
+export const SR_REPLACEMENT = ["REPLACEMENT", "NOT_REPLACEMENT", "NOT_STATED", "UNCLEAR"] as const;
+export const SR_ELEMENTS = ["CIRCUMSTANCES", "NEEDS", "REASONS", "ALTERNATIVES", "NOT_COVERED", "AFFORDABILITY", "TRUST"] as const;
+export const SR_ELEMENT_STATUS = ["PRESENT", "WEAK", "MISSING", "WRONG"] as const;
+export type SrElement = (typeof SR_ELEMENTS)[number];
+export type SrElementStatus = (typeof SR_ELEMENT_STATUS)[number];
+export const SR_ELEMENT_LABEL: Record<SrElement, string> = {
+  CIRCUMSTANCES: "The client's circumstances",
+  NEEDS: "Needs and priorities",
+  REASONS: "Why the recommendation meets them",
+  ALTERNATIVES: "Alternatives and why discounted",
+  NOT_COVERED: "What isn't covered",
+  AFFORDABILITY: "Affordability",
+  TRUST: "Trust",
+};
+export const SR_ELEMENT_STATUS_LABEL: Record<SrElementStatus, string> = {
+  PRESENT: "In the report", WEAK: "Needs more", MISSING: "Missing", WRONG: "Wrong",
+};
+export const SR_REPLACEMENT_LABEL: Record<(typeof SR_REPLACEMENT)[number], string> = {
+  REPLACEMENT: "Replacement", NOT_REPLACEMENT: "Not a replacement", NOT_STATED: "Not stated", UNCLEAR: "Unclear",
+};
+export interface SrCheckOutput {
+  verdict: (typeof SR_VERDICTS)[number];
+  summary: string;
+  policies: { policy: string; terms: (typeof SR_TERMS)[number]; differences: string[] }[];
+  replacement: {
+    report_says: (typeof SR_REPLACEMENT)[number];
+    case_shows: (typeof SR_REPLACEMENT)[number];
+    correct: boolean;
+    note: string;
+  };
+  elements: { element: SrElement; status: SrElementStatus; note: string }[];
+  fix_before_issue: { where: string; fix: string }[];
+}
+export interface SrCheck {
+  status: "running" | "done" | "failed";
+  kind: "docx" | "pdf";
+  by: string;
+  started_at: string;
+  finished_at?: string;
+  error?: string;
+  /** How many recordings it read with the report. */
+  calls?: number;
+  /** How many times the report has been checked on this case. */
+  runs?: number;
+  output?: SrCheckOutput;
+}
 
 /** A call the check read, as saved on the result. */
 export interface CheckCall {
@@ -167,10 +245,45 @@ export interface RepeatInfo {
   carried: GapItem[];
   /** The earlier fit was kept: this run judged it worse with no change to explain it. */
   fit_kept: boolean;
+  /** Each earlier red line, what the seller did and the outcome (from 9 Dec 2026). */
+  record?: RedLineRecord[];
+  /** The seller's clarification notes for this run, if any. */
+  notes?: string;
 }
 
 /** The heading the seller's answers to the red lines go under on the sheet. */
 export const ANSWERS_HEADING = "ANSWERS TO THE RED LINES OF THE LAST CHECK";
+/** The heading the seller's clarification notes go under (Pauline, 9 Dec 2026). */
+export const NOTES_HEADING = "THE ADVISER'S CLARIFICATION NOTES FOR THE CHECK";
+
+/**
+ * How the seller dealt with a red line (Pauline, 9 Dec 2026), so everyone
+ * can see the original issue, what was done and why the case can go on.
+ * The check still decides whether it clears: a label or a note never
+ * clears a compliance concern on its own.
+ */
+export const HOW_DEALT = ["ASKED_CLIENT", "ON_THE_CALL", "CORRECTED", "SHEET_UPDATED", "GUY_AGREED", "DOESNT_APPLY"] as const;
+export type HowDealt = (typeof HOW_DEALT)[number];
+export const HOW_DEALT_LABEL: Record<HowDealt, string> = {
+  ASKED_CLIENT: "Asked the client again",
+  ON_THE_CALL: "The client already said it on the call",
+  CORRECTED: "The check misread the sheet",
+  SHEET_UPDATED: "Updated the fact find answer",
+  GUY_AGREED: "Spoke to Guy and Guy agreed",
+  DOESNT_APPLY: "Doesn't apply to this client",
+};
+
+/** One earlier red line: what it was, what the seller did, and what the check made of it. */
+export interface RedLineRecord {
+  n: number;
+  issue: string;
+  kind: RedLineKind;
+  how: HowDealt | null;
+  answer: string;
+  outcome: "cleared" | "open";
+  /** What settled it, or what is still needed. */
+  why: string;
+}
 
 export interface AdviceCheckResult {
   stage?: Stage;
@@ -194,6 +307,10 @@ export interface AdviceCheckResult {
   from_call?: { kind: FromCallKind; items: GapItem[]; what: string; at: string }[];
   /** The calls the check read, if any. */
   calls?: CheckCall[];
+  /** What the calls hold; only on a check that read them (from 9 Dec 2026). */
+  calls_review?: CallsReview;
+  /** The last suitability report check on this case (from 9 Dec 2026). */
+  sr_check?: SrCheck;
   documents_differ: string[];
   justification: { key: JustificationKey; text: string; cites: string }[];
   /** Part 3, after the advice call. */

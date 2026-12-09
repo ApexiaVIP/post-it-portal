@@ -5,7 +5,8 @@
  */
 import { z } from "zod";
 import {
-  SCENARIO_ROWS, VERDICTS, FITS, GAP_ITEMS, GAP_STATUS, RED_LINE_KINDS, JUSTIFICATION_KEYS, FROM_CALL_KINDS,
+  SCENARIO_ROWS, VERDICTS, FITS, GAP_ITEMS, GAP_STATUS, RED_LINE_KINDS, JUSTIFICATION_KEYS, FROM_CALL_KINDS, CALL_COVERAGE,
+  SR_VERDICTS, SR_TERMS, SR_REPLACEMENT, SR_ELEMENTS, SR_ELEMENT_STATUS,
 } from "./shared";
 import { HUB_NEEDS, HUB_NOTE_HOLDS, NEED_OUTCOMES, PROVIDER_REASONS, REPLACE_LOSSES, REPLACE_REASONS } from "./concert-hub";
 
@@ -61,6 +62,16 @@ export const AdviceCheckOutput = z.object({
     what: z.string().describe("What to write on the sheet, in the client's words where they matter. For CORRECT, what the sheet has and what the call shows. 30 words at most"),
     at: z.string().describe("Where on the call, e.g. Call 1 at 00:12:34"),
   })).describe("Only when the sale's call transcripts are given: what the adviser has to add to or correct on the sheet from the call, most important first. Empty when no transcripts are given."),
+  calls_review: z.object({
+    fact_find: z.enum(CALL_COVERAGE).describe("Do the calls together hold the whole fact find conversation? COMPLETE, PARTLY (some of it missing), NOT_ON_THE_CALLS. NOT_ON_THE_CALLS when no transcripts are given"),
+    advice: z.enum(CALL_COVERAGE).describe("Do the calls together hold the whole advice and recommendation conversation? COMPLETE, PARTLY, NOT_ON_THE_CALLS, or NOT_YET before the advice call. NOT_ON_THE_CALLS when no transcripts are given"),
+    missing: z.array(z.string()).describe("Essential parts of either conversation that appear to be missing from the calls, most important first, one plain line each, at most eight. Empty if none or no transcripts"),
+    disclosures: z.array(z.object({
+      disclosure: z.string().describe("The mandatory disclosure, named as the call guide names it"),
+      status: z.enum(["MISSING", "PARTIAL", "WRONG"]),
+      note: z.string().describe("What was left out or wrong, in a few words, and where on the call if it was partly given"),
+    })).describe("Each mandatory disclosure the call guide requires for this stage that was not given in full on the calls. Empty if all were given, or no transcripts"),
+  }).describe("Only meaningful when the sale's call transcripts are given: what the calls hold, for the check's record"),
   documents_differ: z.array(z.string()).describe("Where the documents differ, or Openwork's stated expectation goes beyond the written framework, as it bears on this case. Empty if none."),
   justification: z.array(z.object({
     key: z.enum(JUSTIFICATION_KEYS),
@@ -128,6 +139,32 @@ export const AdviceCheckOutput = z.object({
  * the same parts, plus what happened to each earlier red line, so a repeat
  * only changes what the seller changed.
  */
+/** The suitability report check (Pauline, 9 Dec 2026). */
+export const SrCheckSchema = z.object({
+  verdict: z.enum(SR_VERDICTS).describe("READY_TO_ISSUE only when nothing in fix_before_issue would leave the report wrong, unsupported or short of the SAF"),
+  summary: z.string().describe("Two or three plain sentences for the adviser: whether the report can go, and the main things to fix. 60 words at most"),
+  policies: z.array(z.object({
+    policy: z.string().describe("The policy as the report sets it out, e.g. Level term, joint life, with critical illness"),
+    terms: z.enum(SR_TERMS).describe("Do the report's terms for this policy match what was recommended and agreed on the sheet and the call? CANNOT_TELL where neither shows them"),
+    differences: z.array(z.string()).describe("Each term that differs: what the report has and what the sheet or call shows. Empty if it matches"),
+  })).describe("Each policy in the report: provider, product, lives, sum assured, term, premium, indexation, critical illness, waiver and trust"),
+  replacement: z.object({
+    report_says: z.enum(SR_REPLACEMENT).describe("Whether the report treats the sale as replacing existing cover"),
+    case_shows: z.enum(SR_REPLACEMENT).describe("Whether the sheet and call show existing cover being replaced. UNCLEAR if they don't settle it"),
+    correct: z.boolean().describe("The report identifies replacement or non replacement correctly, and where it is a replacement, gives the reasons and what the client loses as the call shows"),
+    note: z.string().describe("What is wrong or missing, or empty"),
+  }),
+  elements: z.array(z.object({
+    element: z.enum(SR_ELEMENTS),
+    status: z.enum(SR_ELEMENT_STATUS).describe("PRESENT: in the report and supported by the sheet or call. WEAK: there but generic or thinner than the case needs. MISSING: not there. WRONG: the sheet or call says otherwise"),
+    note: z.string().describe("For anything but PRESENT, what to add or correct, in a sentence. Empty for PRESENT"),
+  })).describe("One entry for each element, in the order given"),
+  fix_before_issue: z.array(z.object({
+    where: z.string().describe("The report's section or heading"),
+    fix: z.string().describe("What to change, plainly. 40 words at most"),
+  })).describe("Everything the adviser must change before issuing the report, most important first. Empty if it can go as it is"),
+});
+
 export const RepeatCheckOutput = AdviceCheckOutput.extend({
   red_lines: z.array(RedLine.extend({
     earlier: z.number().int().describe("The number of the earlier check's red line this one carries on, or 0 for a new one"),

@@ -15,7 +15,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { uploadPage } from "@/lib/advice/upload";
-import { RED_LINE_KIND_LABEL, type RedLine } from "@/lib/advice/shared";
+import { HOW_DEALT, HOW_DEALT_LABEL, RED_LINE_KIND_LABEL, type HowDealt, type RedLine } from "@/lib/advice/shared";
 import { AUDIO_ACCEPT, CALL_TYPE_OPTIONS, isAudio, uploadRecordings, type PickedRecording } from "@/lib/reci/upload-recordings";
 
 interface Sale { id: number; client: string; booked_date: string | null; held: number; sent: number }
@@ -61,6 +61,9 @@ function NewCheckForm() {
   const [notesAnyway, setNotesAnyway] = useState(false);
   // Answers to the last check's red lines, by number (Poz, 4 Dec 2026).
   const [answers, setAnswers] = useState<Record<number, string>>({});
+  // How each was dealt with, and notes for the check (Pauline, 9 Dec 2026).
+  const [hows, setHows] = useState<Record<number, HowDealt | "">>({});
+  const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The sale's call recording(s), new checks only.
@@ -126,8 +129,9 @@ function NewCheckForm() {
   const replacing = !!prev && files.length > 0 && typed.trim() === (prev.sheet_text ?? "").trim();
   const lines = prev?.status === "done" ? prev.result?.red_lines ?? [] : [];
   const answered = Object.entries(answers)
-    .map(([n, answer]) => ({ n: Number(n), answer: answer.trim() }))
+    .map(([n, answer]) => ({ n: Number(n), answer: answer.trim(), how: hows[Number(n)] || null }))
     .filter((a) => a.answer);
+  const noHow = answered.find((a) => !a.how);
   const chosen = sales?.sales.find((x) => String(x.id) === sale) ?? null;
   const withCall = !prev && !!sales?.can_upload && (calls.length > 0 || !!chosen);
   const callProblem = !withCall ? null
@@ -141,7 +145,8 @@ function NewCheckForm() {
     e.preventDefault();
     setError(null);
     if (files.length === 0 && !typed.trim() && answered.length === 0) { setError("Upload the pages of your sheet, or type it in."); return; }
-    if (prev && files.length === 0 && answered.length === 0 && typed.trim() === (prev.sheet_text ?? "").trim()) {
+    if (noHow) { setError(`Say how you dealt with red line ${noHow.n}.`); return; }
+    if (prev && files.length === 0 && answered.length === 0 && !notes.trim() && typed.trim() === (prev.sheet_text ?? "").trim()) {
       setError(lines.length ? "Answer the red lines you can, or change the sheet, before you run it again." : "Change the sheet before you run it again.");
       return;
     }
@@ -172,7 +177,7 @@ function NewCheckForm() {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         client_label: client, case_type: caseType, fact_find_date: date, recommendation: rec,
-        presented, notes_anyway: notesAnyway, sheet_typed: replacing ? "" : typed, previous_id: prev?.id ?? null, answers: answered,
+        presented, notes_anyway: notesAnyway, sheet_typed: replacing ? "" : typed, previous_id: prev?.id ?? null, answers: answered, notes: prev ? notes : undefined,
         adviser_id: reviewer && !prev ? Number(adviserId) || null : undefined,
       }),
     });
@@ -232,8 +237,9 @@ function NewCheckForm() {
           <fieldset className="rounded-lg border-2 border-red-200 bg-red-50/40 p-4">
             <legend className="px-1 text-sm font-semibold">The red lines from the last check</legend>
             <p className="text-xs text-slate-600">
-              Write what the client told you, in their words where it matters, or why it doesn&apos;t apply. A short plain answer is enough.
-              Leave a box empty if you haven&apos;t got the answer yet. Your answers go on the sheet for the check, so put them on your paper sheet too.
+              For each one you&apos;ve dealt with, say how, then write what the client told you (in their words where it matters), what you corrected, what Guy agreed, or why it doesn&apos;t apply. A short plain answer is enough.
+              Leave it empty if you haven&apos;t got the answer yet. Your answers go on the sheet for the check, so put them on your paper sheet too.
+              Pauline and Guy see each red line, what you did and the outcome. The check still decides: a note can&apos;t clear a compliance concern on its own.
             </p>
             <ol className="mt-3 space-y-3">
               {lines.map((x, i) => (
@@ -243,6 +249,12 @@ function NewCheckForm() {
                     <label htmlFor={`a${i + 1}`} className="flex-1">{x.action}</label>
                     <span className="h-fit whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">{RED_LINE_KIND_LABEL[x.kind]}</span>
                   </div>
+                  <select aria-label={`How you dealt with red line ${i + 1}`} value={hows[i + 1] ?? ""}
+                    onChange={(e) => setHows((h) => ({ ...h, [i + 1]: e.target.value as HowDealt | "" }))}
+                    className={`${field} mt-2 ${answers[i + 1]?.trim() && !hows[i + 1] ? "border-amber-400 bg-amber-50" : ""}`}>
+                    <option value="">How you dealt with it…</option>
+                    {HOW_DEALT.map((h) => <option key={h} value={h}>{HOW_DEALT_LABEL[h]}</option>)}
+                  </select>
                   <textarea id={`a${i + 1}`} rows={2} maxLength={2000} value={answers[i + 1] ?? ""}
                     onChange={(e) => setAnswers((a) => ({ ...a, [i + 1]: e.target.value }))}
                     placeholder="Your answer" className={`${field} mt-2`} />
@@ -250,6 +262,17 @@ function NewCheckForm() {
               ))}
             </ol>
           </fieldset>
+        )}
+
+        {prev && (
+          <div>
+            <label className="text-sm font-semibold" htmlFor="notes">Anything else the check should know <span className="font-normal text-slate-500">(optional)</span></label>
+            <p className="text-xs text-slate-600">
+              Clear up anything the check misread or misunderstood, or add context it needs to look again. Facts about the client must be what they said on the call.
+            </p>
+            <textarea id="notes" rows={3} maxLength={3000} value={notes} onChange={(e) => setNotes(e.target.value)}
+              placeholder="For example: the smoker tick on page 2 is No, the check read it as Yes." className={field} />
+          </div>
         )}
 
         {reviewer && !prev && (

@@ -8,8 +8,8 @@ import { NextResponse } from "next/server";
 import { sql } from "@vercel/postgres";
 import { requireAdviceCheck, getCheck, canSee } from "@/lib/advice/db";
 import { expireStaleChecks } from "@/lib/advice/run";
-import { summarise, type AdviceCheckResult } from "@/lib/advice/shared";
-import { answersBlock } from "@/lib/advice/repeat";
+import { HOW_DEALT, summarise, type AdviceCheckResult } from "@/lib/advice/shared";
+import { answersBlock, notesBlock } from "@/lib/advice/repeat";
 import { ukStatus } from "@/lib/qa/uk";
 
 export const dynamic = "force-dynamic";
@@ -79,12 +79,20 @@ export async function POST(req: Request) {
 
   // The seller's answers to the last check's red lines go on the sheet under
   // their own heading, so the repeat can clear them (Poz, 4 Dec 2026).
+  // With how each was dealt with, and any clarification notes (Pauline, 9 Dec 2026).
   const answers = (Array.isArray(b.answers) ? b.answers : [])
-    .map((a) => ({ n: Number((a as { n?: unknown })?.n), answer: str((a as { answer?: unknown })?.answer) }))
+    .map((a) => {
+      const x = a as { n?: unknown; answer?: unknown; how?: unknown };
+      const how = HOW_DEALT.find((h) => h === x?.how) ?? null;
+      return { n: Number(x?.n), answer: str(x?.answer), how };
+    })
     .filter((a) => Number.isInteger(a.n) && a.n > 0 && a.answer);
   if (answers.some((a) => a.answer.length > 2000)) return NextResponse.json({ error: "One of your answers is too long." }, { status: 400 });
-  const block = previous && answers.length ? answersBlock(previous.result?.red_lines ?? [], answers) : "";
-  const sheetTyped = [typed, block].filter(Boolean).join("\n\n");
+  const notes = previous ? str(b.notes) : "";
+  if (notes.length > 3000) return NextResponse.json({ error: "Your notes for the check are too long." }, { status: 400 });
+  const block = previous && answers.length ? answersBlock(previous.result?.red_lines ?? [], answers, previous.id) : "";
+  const noteBlock = previous ? notesBlock(notes, previous.id) : "";
+  const sheetTyped = [typed, block, noteBlock].filter(Boolean).join("\n\n");
 
   // Sellers check their own cases; a reviewer says whose case it is.
   let adviserId: number | null;

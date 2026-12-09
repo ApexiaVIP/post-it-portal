@@ -14,7 +14,9 @@ import { useParams, useRouter } from "next/navigation";
 import {
   CLOSING_LINE, GAP_ITEMS, GAP_LABEL, GAP_STATUS_LABEL, JUSTIFICATION_HEADING, JUSTIFICATION_KEYS,
   READINESS_STYLE, RED_LINE_KIND_LABEL, SCENARIO_LABEL, VERDICT_LABEL, FROM_CALL_LABEL, justificationText, summarise, unreadable,
-  type AdviceCheckResult, type CheckCall, type GapItem, type GapStatus,
+  CALL_COVERAGE_LABEL, HOW_DEALT_LABEL, SR_ELEMENT_LABEL, SR_ELEMENT_STATUS_LABEL, SR_REPLACEMENT_LABEL,
+  type AdviceCheckResult, type CallCoverage, type CallsReview, type CheckCall, type GapItem, type GapStatus,
+  type SrCheck, type SrElementStatus,
 } from "@/lib/advice/shared";
 import { hubFilled } from "@/lib/advice/concert-hub";
 import { ConcertHubPage } from "@/components/concert-hub-page";
@@ -120,7 +122,9 @@ export default function AdviceCheckPage() {
     }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
-  const running = data?.check.status === "running" || data?.against_calls?.status === "running";
+  const srRunning = data?.check.result?.sr_check?.status === "running"
+    && Date.now() - new Date(data.check.result.sr_check.started_at).getTime() < 15 * 60 * 1000;
+  const running = data?.check.status === "running" || data?.against_calls?.status === "running" || srRunning;
   // Sent with the sale's call: it runs by itself once the call is transcribed (4 Dec 2026).
   const waiting = data?.check.status === "draft" && !!data.check.started_at && !!data.check.qa_case_id;
   useEffect(() => {
@@ -274,6 +278,8 @@ export default function AdviceCheckPage() {
             )}
           </div>
 
+          <CallsPanel calls={usedCalls} review={r.calls_review} />
+
           {(r.from_call ?? []).length > 0 && (
             <div className="mt-4 rounded border border-amber-300 bg-white p-3 text-sm">
               <p className="font-bold">From the call: put these on your sheet</p>
@@ -313,6 +319,8 @@ export default function AdviceCheckPage() {
               <ConcertHubPage hub={r.hub} copied={copied} copy={copy} />
             </Section>
           )}
+
+          {!before && <SrPanel id={c.id} sr={r.sr_check} openLines={r.red_lines.length} onChange={load} />}
 
           {data.against_calls && <AgainstCalls run={data.against_calls} r={r} />}
 
@@ -453,6 +461,172 @@ function Verdict({ r }: { r: AdviceCheckResult }) {
   );
 }
 
+const COVERAGE_STYLE: Record<CallCoverage, string> = {
+  COMPLETE: "bg-emerald-100 text-emerald-800",
+  PARTLY: "bg-amber-100 text-amber-900",
+  NOT_ON_THE_CALLS: "bg-red-100 text-red-800",
+  NOT_YET: "bg-slate-100 text-slate-700",
+};
+const DISCLOSURE_LABEL = { MISSING: "Missing", PARTIAL: "Partly given", WRONG: "Given wrongly" } as const;
+
+/** What the calls held (Pauline, 9 Dec 2026), so everyone sees what the outcome was based on. */
+function CallsPanel({ calls, review }: { calls: CheckCall[]; review?: CallsReview }) {
+  if (calls.length === 0) {
+    return (
+      <div className="mt-4 rounded border border-slate-200 bg-white p-3 text-sm">
+        <p className="font-bold">Call recordings</p>
+        <p className="text-slate-700">No call recording was included in this check: it read the sheet only.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="mt-4 rounded border border-slate-200 bg-white p-3 text-sm">
+      <p className="font-bold">Call recordings: {calls.length} included and reviewed</p>
+      <ul className="mt-1 list-disc pl-6 text-slate-700">{calls.map((k) => <li key={k.id}>{callLine(k)}</li>)}</ul>
+      {review ? (
+        <>
+          <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span>Fact find conversation: <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${COVERAGE_STYLE[review.fact_find]}`}>{CALL_COVERAGE_LABEL[review.fact_find]}</span></span>
+            <span>Advice and recommendation: <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${COVERAGE_STYLE[review.advice]}`}>{CALL_COVERAGE_LABEL[review.advice]}</span></span>
+          </p>
+          {review.missing.length > 0 && (
+            <>
+              <p className="mt-2 font-semibold">What seems to be missing from the calls</p>
+              <ul className="list-disc space-y-0.5 pl-6">{review.missing.map((m, i) => <li key={i}>{m}</li>)}</ul>
+            </>
+          )}
+          <p className="mt-2 font-semibold">Mandatory disclosures</p>
+          {review.disclosures.length === 0 ? <p className="text-emerald-800">All given in full on the calls.</p> : (
+            <ul className="mt-1 space-y-1">
+              {review.disclosures.map((d, i) => (
+                <li key={i} className="flex gap-2 rounded border border-red-200 bg-red-50/50 px-3 py-1.5">
+                  <span className="h-fit whitespace-nowrap rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-800">{DISCLOSURE_LABEL[d.status]}</span>
+                  <span className="flex-1"><span className="font-medium">{d.disclosure}</span>{d.note ? `: ${d.note}` : ""}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      ) : <p className="mt-1 text-xs text-slate-500">This check ran before the calls summary was added. Run it again to see whether the calls are complete and the disclosures given.</p>}
+    </div>
+  );
+}
+
+const SR_STATUS_STYLE: Record<SrElementStatus, string> = {
+  PRESENT: "bg-emerald-100 text-emerald-800",
+  WEAK: "bg-amber-100 text-amber-900",
+  MISSING: "bg-red-100 text-red-800",
+  WRONG: "bg-red-100 text-red-800",
+};
+
+/**
+ * The suitability report check (Pauline, 9 Dec 2026): the seller drops the
+ * report from ConcertHub in before issuing it and gets what to fix first.
+ */
+function SrPanel({ id, sr, openLines, onChange }: { id: number; sr?: SrCheck; openLines: number; onChange: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+  const stale = sr?.status === "running" && Date.now() - new Date(sr.started_at).getTime() >= 15 * 60 * 1000;
+  const running = sr?.status === "running" && !stale;
+  const o = sr?.status === "done" ? sr.output : undefined;
+
+  async function send(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    if (!/\.(docx|pdf)$/i.test(file.name)) { setError("Drop in the suitability report as a Word document (.docx) or a PDF."); return; }
+    if (file.size > 4 * 1024 * 1024) { setError("The report is larger than 4MB."); return; }
+    setBusy(true);
+    const body = new FormData();
+    body.append("file", file);
+    const r = await fetch(`/api/advice-check/${id}/sr`, { method: "POST", body });
+    const j = await r.json().catch(() => ({}));
+    setBusy(false);
+    if (!r.ok) setError(j.error || `HTTP ${r.status}`);
+    onChange();
+  }
+
+  return (
+    <Section title="Suitability report check" note="Before you issue the suitability report, drop it in here (the Word document from ConcertHub, or a PDF). It's checked against the sheet, your recommendation, the calls and the SAF, and you get a list of what to fix first. The report isn't kept.">
+      {openLines > 0 && (
+        <p className="mb-2 rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
+          This check still has {openLines} red line{openLines === 1 ? "" : "s"} open. Deal with {openLines === 1 ? "it" : "them"} and run the check again before you issue the report.
+        </p>
+      )}
+      <label
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); if (!running && !busy) void send(e.dataTransfer.files[0]); }}
+        className={`no-print flex cursor-pointer flex-col items-center rounded border-2 border-dashed px-4 py-5 text-sm ${over ? "border-teal-600 bg-teal-50" : "border-slate-300 bg-white hover:bg-slate-50"} ${running || busy ? "pointer-events-none opacity-60" : ""}`}>
+        <span className="font-semibold">{busy ? "Sending…" : running ? "Checking the report…" : o || sr?.status === "failed" || stale ? "Drop in the updated report to check it again" : "Drop the suitability report here, or click to choose it"}</span>
+        <span className="text-xs text-slate-500">Word (.docx) or PDF, up to 4MB</span>
+        <input type="file" accept=".docx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden"
+          disabled={running || busy} onChange={(e) => { void send(e.target.files?.[0]); e.target.value = ""; }} />
+      </label>
+      {error && <p className="mt-2 text-sm text-red-700">{error}</p>}
+      {running && <p className="mt-2 rounded border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">Checking the report. This takes two to four minutes and the page updates itself.</p>}
+      {(sr?.status === "failed" || stale) && <p className="mt-2 text-sm text-red-700">The report check didn&apos;t finish{sr?.error ? `: ${sr.error}` : ""}. Drop it in again.</p>}
+      {o && sr && (
+        <div className="mt-3 text-sm">
+          <p className="flex flex-wrap items-center gap-2">
+            <span className={`rounded px-2 py-0.5 text-xs font-bold ${o.verdict === "READY_TO_ISSUE" ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>
+              {o.verdict === "READY_TO_ISSUE" ? "Ready to issue" : "Fix before you issue it"}
+            </span>
+            <span className="text-xs text-slate-500">
+              Checked {sr.finished_at ? fmtWhen(sr.finished_at) : ""} by {sr.by}, with {sr.calls ? `${sr.calls} call recording${sr.calls === 1 ? "" : "s"}` : "no call recording"}{(sr.runs ?? 1) > 1 ? ` (check ${sr.runs} of the report)` : ""}
+            </span>
+          </p>
+          <p className="mt-1">{o.summary}</p>
+          {o.fix_before_issue.length > 0 && (
+            <>
+              <p className="mt-3 font-semibold">Fix before you issue it</p>
+              <ol className="mt-1 space-y-1">
+                {o.fix_before_issue.map((f, i) => (
+                  <li key={i} className="flex gap-2 rounded border border-red-200 bg-red-50/50 px-3 py-1.5">
+                    <span className="font-bold">{i + 1}.</span>
+                    <span className="flex-1"><span className="font-medium">{f.where}:</span> {f.fix}</span>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
+          <p className="mt-3 font-semibold">The terms against what was recommended and agreed</p>
+          <ul className="mt-1 space-y-1">
+            {o.policies.map((p, i) => (
+              <li key={i} className="rounded border border-slate-200 bg-white px-3 py-1.5">
+                <span className={`mr-2 rounded px-1.5 py-0.5 text-[11px] font-semibold ${p.terms === "MATCHES" ? "bg-emerald-100 text-emerald-800" : p.terms === "DIFFERS" ? "bg-red-100 text-red-800" : "bg-slate-100 text-slate-700"}`}>
+                  {p.terms === "MATCHES" ? "Matches" : p.terms === "DIFFERS" ? "Differs" : "Can't tell"}
+                </span>
+                {p.policy}
+                {p.differences.length > 0 && <ul className="mt-1 list-disc pl-6">{p.differences.map((d, j) => <li key={j}>{d}</li>)}</ul>}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3">
+            <span className="font-semibold">Replacement: </span>
+            the report says {SR_REPLACEMENT_LABEL[o.replacement.report_says].toLowerCase()}, the case shows {SR_REPLACEMENT_LABEL[o.replacement.case_shows].toLowerCase()}.{" "}
+            {o.replacement.correct ? <span className="text-emerald-800">Correct.</span> : <span className="font-semibold text-red-700">Put this right.</span>}
+            {o.replacement.note ? ` ${o.replacement.note}` : ""}
+          </p>
+          <p className="mt-3 font-semibold">What the SAF needs in the report</p>
+          <table className="mt-1 w-full text-left text-xs">
+            <tbody>
+              {o.elements.map((e) => (
+                <tr key={e.element} className="border-b border-slate-100 align-top">
+                  <td className="py-1 pr-2 font-medium">{SR_ELEMENT_LABEL[e.element]}</td>
+                  <td className="py-1 pr-2"><span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold ${SR_STATUS_STYLE[e.status]}`}>{SR_ELEMENT_STATUS_LABEL[e.status]}</span></td>
+                  <td className="py-1">{e.note}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-2 text-xs text-slate-500">The check can&apos;t see the provider&apos;s application or when the report is issued: Pauline still checks those.</p>
+        </div>
+      )}
+    </Section>
+  );
+}
+
 function Changes({ previous, r }: { previous: Detail["previous"]; r: AdviceCheckResult }) {
   if (!previous) return null;
   const before = new Map(previous.gaps.map((g) => [g.item, g.status]));
@@ -469,7 +643,36 @@ function Changes({ previous, r }: { previous: Detail["previous"]; r: AdviceCheck
             {cleared.length} red line{cleared.length === 1 ? "" : "s"} cleared, {open} still open{fresh ? `, ${fresh} new` : ""}.
             {r.repeat.fit_kept ? " The fit is as the last check had it: nothing you changed bears on it." : ""}
           </p>
-          {cleared.length > 0 && (
+          {r.repeat.notes && (
+            <p className="mt-2 rounded bg-slate-50 px-3 py-1.5 text-xs"><span className="font-semibold">The seller&apos;s notes for the check:</span> {r.repeat.notes}</p>
+          )}
+          {r.repeat.record && r.repeat.record.length > 0 ? (
+            <div className="mt-2 overflow-x-auto">
+              <p className="text-xs font-semibold text-slate-600">How the red lines from the last check were dealt with</p>
+              <table className="mt-1 w-full text-left text-xs">
+                <thead><tr className="border-b border-slate-300 text-slate-600">
+                  <th className="py-1 pr-2">Red line</th><th className="py-1 pr-2">What the seller did</th><th className="py-1">Outcome</th>
+                </tr></thead>
+                <tbody>
+                  {r.repeat.record.map((x) => (
+                    <tr key={x.n} className="border-b border-slate-100 align-top">
+                      <td className="py-1.5 pr-2"><span className="font-bold">{x.n}.</span> {x.issue}</td>
+                      <td className="py-1.5 pr-2">
+                        {x.how ? <span className="font-semibold">{HOW_DEALT_LABEL[x.how]}{x.answer ? ": " : ""}</span> : null}
+                        {x.answer || (!x.how && <span className="text-slate-500">No answer given</span>)}
+                      </td>
+                      <td className="py-1.5">
+                        {x.outcome === "cleared"
+                          ? <span className="mr-1 rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">Cleared</span>
+                          : <span className="mr-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-900">Still open</span>}
+                        {x.why}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : cleared.length > 0 && (
             <ul className="mt-1 space-y-1">
               {cleared.map((x) => (
                 <li key={x.n} className="flex gap-2 rounded border border-emerald-200 bg-emerald-50 px-3 py-1.5">

@@ -17,8 +17,8 @@
  * without the model or the database.
  */
 import {
-  ALWAYS_RED, ANSWERS_HEADING, GAP_ITEMS, RED_LINE_KIND_LABEL,
-  type AdviceCheckResult, type Fit, type GapItem, type GapStatus, type RedLine, type RepeatInfo,
+  ALWAYS_RED, ANSWERS_HEADING, GAP_ITEMS, HOW_DEALT, HOW_DEALT_LABEL, NOTES_HEADING, RED_LINE_KIND_LABEL,
+  type AdviceCheckResult, type Fit, type GapItem, type GapStatus, type HowDealt, type RedLine, type RedLineRecord, type RepeatInfo,
 } from "./shared";
 
 /** What the model adds on a repeat (RepeatCheckOutput). */
@@ -71,17 +71,58 @@ export function sheetChanges(before: string, after: string): { added: string[]; 
   return { added, removed };
 }
 
-/** The seller's answers to the earlier red lines, as they go on the sheet. Empty if none. */
-export function answersBlock(lines: RedLine[], answers: { n: number; answer: string }[]): string {
+export interface SellerAnswer { n: number; answer: string; how?: HowDealt | null }
+
+/** One paragraph per answer, so the blocks can be read back. */
+const oneParagraph = (s: string) => s.trim().replace(/\n\s*\n+/g, "\n");
+
+/**
+ * The seller's answers to the earlier red lines, as they go on the sheet,
+ * with how each was dealt with (Pauline, 9 Dec 2026). The heading names the
+ * check they answer, so a later repeat reads back only its own. Empty if none.
+ */
+export function answersBlock(lines: RedLine[], answers: SellerAnswer[], prevId?: number): string {
   const given = answers
-    .map((a) => ({ n: a.n, answer: a.answer.trim(), line: lines[a.n - 1] }))
+    .map((a) => ({ n: a.n, answer: oneParagraph(a.answer), how: a.how ?? null, line: lines[a.n - 1] }))
     .filter((a) => a.line && a.answer)
     .sort((x, y) => x.n - y.n);
   if (given.length === 0) return "";
   return [
-    `${ANSWERS_HEADING} (typed by the adviser)`,
-    ...given.map((a) => `Red line ${a.n}: ${a.line.action}\nAnswer: ${a.answer}`),
+    `${ANSWERS_HEADING} (${prevId ? `check ${prevId}, ` : ""}typed by the adviser)`,
+    ...given.map((a) => `Red line ${a.n}: ${a.line.action}${a.how ? `\nHow it was dealt with: ${HOW_DEALT_LABEL[a.how]}` : ""}\nAnswer: ${a.answer}`),
   ].join("\n\n");
+}
+
+/** The seller's clarification notes, as they go on the sheet. Empty if none. */
+export function notesBlock(notes: string, prevId?: number): string {
+  const t = oneParagraph(notes);
+  return t ? `${NOTES_HEADING} (${prevId ? `check ${prevId}, ` : ""}typed by the adviser)\n${t}` : "";
+}
+
+/** The block under a heading that answers check prevId, up to the next heading of either kind. */
+function blockFor(sheet: string, heading: string, prevId: number): string | null {
+  const start = sheet.lastIndexOf(`${heading} (check ${prevId}, typed by the adviser)`);
+  if (start < 0) return null;
+  const body = sheet.slice(sheet.indexOf("\n", start) + 1).replace(/^\n+/, "");
+  const ends = [`\n\n${ANSWERS_HEADING} (`, `\n\n${NOTES_HEADING} (`].map((h) => body.indexOf(h)).filter((i) => i >= 0);
+  return ends.length ? body.slice(0, Math.min(...ends)) : body;
+}
+
+/** Reads back the answers to check prevId from the sheet. */
+export function readAnswers(sheet: string, prevId: number): SellerAnswer[] {
+  const block = blockFor(sheet, ANSWERS_HEADING, prevId);
+  if (!block) return [];
+  return block.split(/\n\n(?=Red line \d+: )/).flatMap((part) => {
+    const m = part.match(/^Red line (\d+): [^\n]*\n(?:How it was dealt with: ([^\n]*)\n)?Answer: ([\s\S]*)$/);
+    if (!m) return [];
+    const how = HOW_DEALT.find((h) => HOW_DEALT_LABEL[h] === m[2]?.trim()) ?? null;
+    return [{ n: Number(m[1]), how, answer: m[3].trim() }];
+  });
+}
+
+/** Reads back the clarification notes for check prevId from the sheet. */
+export function readNotes(sheet: string, prevId: number): string {
+  return blockFor(sheet, NOTES_HEADING, prevId)?.trim() ?? "";
 }
 
 /** Biggest change listed line by line; beyond that the sheet was read again from new photos. */
@@ -92,6 +133,7 @@ export function repeatText(
   prevId: number, prev: AdviceCheckResult, prevSheet: string | null, sheet: string,
   o: { stageChanged: boolean; newCalls: boolean; olderRules?: boolean },
 ): string {
+  const how = HOW_DEALT.map((h) => `"${HOW_DEALT_LABEL[h]}"`).join(", ");
   const lines = prev.red_lines.length
     ? prev.red_lines.map((x, i) => `${i + 1}. ${x.action} (${RED_LINE_KIND_LABEL[x.kind]}${x.items.length ? `; gap check: ${x.items.join(", ")}` : ""})`).join("\n")
     : "None.";
@@ -124,6 +166,10 @@ export function repeatText(
 The adviser ran this check before (check ${prevId}), put right what they could, answered the red lines and ran it again. A repeat only changes what has changed since, so the adviser can see their answers clear the red lines:
 - Start from the earlier findings below. Keep every gap check item as the earlier check had it unless something that changed since bears on it. List in reopened any item the earlier check had as recorded, client declined, doesn't apply or for the advice call that a change now makes missing, with the change that does it.
 - Go through the earlier red lines one by one in earlier. Under ${ANSWERS_HEADING} the adviser has answered them directly: that is the adviser's own record of what the client said, written onto the sheet, so it counts as the sheet. A red line is cleared when the answer, or a change to the sheet, settles it well enough for Openwork's compliance check. The client's reason in plain words is enough: it doesn't have to be complete or perfectly worded. A need is dealt with if it is identified, already covered, or discounted with a reason. An answer that says why something doesn't apply, or corrects a misread answer, clears it too. When one is cleared, its gap check items are no longer missing.
+- Each answer may say how the adviser dealt with it (${how}). Judge whether the answer settles the red line, whatever the label says. A label or a note never clears a genuine compliance concern on its own: an answer that only says it is fine, was thought about or dealt with, or that the client understood or agreed, without what was actually said or recorded, doesn't clear it, and nor does one the sheet or the call contradicts.
+  The client's answer, whether asked again or already on the call, counts as the sheet; where the call is given and contradicts it, the call stands and the red line stays. A corrected misreading, or an updated fact find answer (a Yes or No in place of N/A), counts as the sheet. Guy agreeing settles only a red line that goes to Guy (the licence, the fit, a Speak to Guy line), and records what was agreed: it never stands in for what only the client can answer, a disclosure, or the client's understanding or agreement. Doesn't apply clears it only where the reason shows it doesn't apply to this client.
+- Under ${NOTES_HEADING} the adviser may clarify what the check misread or misunderstood. Treat the notes the same way: a correction, or what was already obtained, counts as the sheet; an assertion settles nothing.
+- In earlier, why is read by Pauline and Guy alongside the original red line and the adviser's answer, to see why the case is fit to go on: for a cleared line, say what settled it; for one still open, only what is still needed.
 - If something specific is still needed, the red line stays: carry it into red_lines with earlier set to its number, and say only what is still needed, never what has already been answered. Don't ask for more detail on a point the answer has settled.
 - A new red line (earlier 0) is only for a problem a change since raises${alsoNew ? ", or what the new stage or call raises" : ""}, with that change in new_because. Don't turn a smaller gap the earlier check left out of its red lines into one, and don't reword or split an earlier red line into new ones.
 - Keep the fit as the earlier check had it unless a change bears on it. If it is worse, give the change in fit_changed_because.
@@ -200,7 +246,10 @@ export function carryForward<T extends AdviceCheckResult>(
  */
 export function reconcileRedLines(
   prevId: number, prev: AdviceCheckResult, r: AdviceCheckResult, earlier: RepeatExtras["earlier"],
-  o: { stageChanged: boolean; newCalls: boolean; reopened: Set<GapItem>; carried: GapItem[]; fitKept: boolean },
+  o: {
+    stageChanged: boolean; newCalls: boolean; reopened: Set<GapItem>; carried: GapItem[]; fitKept: boolean;
+    answers?: SellerAnswer[]; notes?: string;
+  },
 ): AdviceCheckResult {
   const prevLines = prev.red_lines ?? [];
   const count = prevLines.length;
@@ -251,9 +300,24 @@ export function reconcileRedLines(
   });
   open.sort((x, y) => (x.earlier ?? 0) - (y.earlier ?? 0));
 
+  // The record Pauline and Guy read: the original issue, what the seller did, the outcome.
+  const record: RedLineRecord[] = prevLines.map((p, i) => {
+    const n = i + 1;
+    const a = (o.answers ?? []).find((x) => x.n === n);
+    const c = cleared.find((x) => x.n === n);
+    return {
+      n, issue: p.action, kind: p.kind, how: a?.how ?? null, answer: a?.answer ?? "",
+      outcome: c ? "cleared" : "open",
+      why: c ? c.why : open.find((x) => x.earlier === n)?.action ?? "",
+    };
+  });
+
   return {
     ...r,
     red_lines: [...open, ...fresh],
-    repeat: { of: prevId, cleared, carried: o.carried, fit_kept: o.fitKept },
+    repeat: {
+      of: prevId, cleared, carried: o.carried, fit_kept: o.fitKept, record,
+      ...(o.notes?.trim() ? { notes: o.notes.trim() } : {}),
+    },
   };
 }
