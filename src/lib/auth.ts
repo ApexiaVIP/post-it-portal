@@ -225,6 +225,17 @@ export function canViewCallCentreMI(u: string | null | undefined): boolean {
   return isDashboardUser(u) || inMiList(CALLCENTRE_MI_USERNAMES, u);
 }
 
+// Sales Booked Reconciliation (Poz, 10 Dec 2026): Tan fills it in daily
+// and Hayder can too; Guy sees it; admins have everything and print it.
+const SALES_RECON_EDIT_USERNAMES = parseList(process.env.SALES_RECON_EDIT_USERNAMES ?? "tan,hayder");
+const SALES_RECON_VIEW_USERNAMES = parseList(process.env.SALES_RECON_VIEW_USERNAMES ?? "guy");
+export function canEditSalesRecon(u: string | null | undefined): u is string {
+  return isDashboardUser(u) || inMiList(SALES_RECON_EDIT_USERNAMES, u);
+}
+export function canViewSalesRecon(u: string | null | undefined): u is string {
+  return canEditSalesRecon(u) || inMiList(SALES_RECON_VIEW_USERNAMES, u);
+}
+
 // Client nurture journeys are restricted to Poz while the process beds
 // in (Jimmy, 17 Jul 2026: "ONLY available for Poz right now"). Env-driven
 // so widening it to sellers later is a Vercel env change, not a deploy.
@@ -355,6 +366,7 @@ export function isBoardSeller(username: string | null | undefined): username is 
 const RECI_RESERVED = new Set([
   "clawback", "cases", "tracker", "analytics", "confirmations", "weekly",
   "advisers", "business-tracker", "cancellations", "deals", "weekly-report", "recordings",
+  "reconciliation",
 ]);
 function isSellerBoardPath(pathname: string): boolean {
   const page = pathname.match(/^\/reci\/([a-z0-9-]+)$/);
@@ -440,6 +452,9 @@ export function canAccessPath(username: string | null | undefined, pathname: str
         pathname === "/dashboard"
      || pathname.startsWith("/dashboard/")
      || pathname.startsWith("/api/snapshots"))) return true;
+  if (canViewSalesRecon(username) && (
+        pathname === "/reci/reconciliation"
+     || pathname.startsWith("/api/reci/reconciliation"))) return true;
   if (isBoardSeller(username) && isSellerBoardPath(pathname)) return true;
   // Sellers / viewers can reach /reci/clawback even if their primary role
   // is data-entry or none. Same crowd gets the adviser cases workspace

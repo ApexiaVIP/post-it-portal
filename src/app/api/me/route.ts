@@ -6,7 +6,7 @@ import {
   canUploadEbah, canNotifyCam,
   getEditableAdviserId,
   canViewTrackerMI, canViewAnalyticsMI, canViewConfirmationsMI, canViewCallCentreMI,
-  canUseCallQA, canUseAdviceCheck,
+  canUseCallQA, canUseAdviceCheck, canViewSalesRecon, canEditSalesRecon,
 } from "@/lib/auth";
 import { sql } from "@vercel/postgres";
 
@@ -65,6 +65,9 @@ export async function GET() {
     canCallCentre:     canViewCallCentreMI(session.username),
     canCallQA:         canUseCallQA(session.username),
     canAdviceCheck:    canUseAdviceCheck(session.username),
+    // Sales Booked Reconciliation (Poz, 10 Dec 2026).
+    canRecon:          canViewSalesRecon(session.username),
+    canEditRecon:      canEditSalesRecon(session.username),
     // For junior sellers: the adviser_id whose cases they're allowed to
     // edit. Null for admins / senior sellers (can edit all) and viewers
     // (can edit none). The dashboard uses this to gate the "Take action"

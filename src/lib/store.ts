@@ -3,7 +3,7 @@
  */
 import { kv } from "@vercel/kv";
 import {
-  ManualData, emptyManualData, kvKeyForDate, londonDateIso,
+  type ManualData, emptyManualData, kvKeyForDate, londonDateIso,
 } from "./schema";
 
 const memoryStore: Map<string, unknown> = new Map();
@@ -52,4 +52,44 @@ export async function loadManualData(): Promise<ManualData> {
 }
 export async function saveManualData(data: ManualData): Promise<void> {
   return saveManualDataFor(londonDateIso(), data);
+}
+
+/**
+ * POST IT Closes per adviser for many days in a few round trips (the Sales
+ * Booked Reconciliation reads up to a year of days). Days with no POST IT
+ * entry come back as null. A failed batch is retried once, then read day
+ * by day through loadManualDataFor so a blip can't zero a whole period.
+ */
+export async function loadClosesFor(isoDates: string[]): Promise<Record<string, Record<string, number> | null>> {
+  const out: Record<string, Record<string, number> | null> = {};
+  const pick = (m: ManualData | null): Record<string, number> | null => {
+    if (!m || !m.daily) return null;
+    return Object.fromEntries(
+      Object.entries(m.daily).map(([a, f]) => [a, Number((f as Record<string, number>)?.Closes ?? 0) || 0]),
+    );
+  };
+  if (!hasKv) {
+    for (const d of isoDates) out[d] = pick((memoryStore.get(kvKeyForDate(d)) as ManualData | undefined) ?? null);
+    return out;
+  }
+  for (let i = 0; i < isoDates.length; i += 60) {
+    const chunk = isoDates.slice(i, i + 60);
+    let rows: (ManualData | null)[] | null = null;
+    for (let attempt = 1; attempt <= 2 && !rows; attempt++) {
+      try {
+        rows = await kv.mget<(ManualData | null)[]>(...chunk.map(kvKeyForDate));
+      } catch (e) {
+        console.error(`[store] kv.mget failed (attempt ${attempt}/2)`, { from: chunk[0], error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    if (rows) {
+      chunk.forEach((d, j) => { out[d] = pick(rows![j] ?? null); });
+    } else {
+      for (const d of chunk) {
+        const m = await loadManualDataFor(d);
+        out[d] = m.updatedAt === new Date(0).toISOString() ? null : pick(m);
+      }
+    }
+  }
+  return out;
 }

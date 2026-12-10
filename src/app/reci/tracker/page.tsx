@@ -19,6 +19,8 @@
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PrintButton, PrintHeader } from "@/components/print";
+import { ReconTrackerSection } from "@/components/sales-recon";
+import { isoWeekOf, weeksForMonth, weeksForQuarters, weeksInIsoYear } from "@/lib/reci/recon-shared";
 
 type ScopeKind = "year" | "quarter" | "month" | "week" | "range";
 
@@ -195,6 +197,22 @@ export default function BusinessTrackerPage() {
     return `Week ${week} ${year}`;
   }, [kind, year, month, quarters, week, weekFrom, weekTo]);
 
+  // The weeks on show, for the Sales Booked Reconciliation printed at the
+  // end of the tracker (Poz, 10 Dec 2026).
+  const reconWeeks = useMemo(() => {
+    const max = weeksInIsoYear(year);
+    if (kind === "week") return [Math.min(week, max)];
+    if (kind === "range") {
+      const lo = Math.min(weekFrom, weekTo), hi = Math.min(max, Math.max(weekFrom, weekTo));
+      return Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
+    }
+    if (kind === "month") return weeksForMonth(year, month);
+    if (kind === "quarter") return weeksForQuarters(year, Array.from(quarters));
+    const nowWk = isoWeekOf(new Date().toISOString().slice(0, 10));
+    const last = nowWk.year === year ? nowWk.week : max;
+    return Array.from({ length: last }, (_, i) => i + 1);
+  }, [kind, year, week, weekFrom, weekTo, month, quarters]);
+
   const toggleQuarter = (q: number) =>
     setQuarters((prev) => {
       const next = new Set(prev);
@@ -338,6 +356,8 @@ export default function BusinessTrackerPage() {
               : null}
           />
         )}
+
+        <ReconTrackerSection year={year} weeks={reconWeeks} headline={headlinePrint} />
       </main>
     </div>
   );

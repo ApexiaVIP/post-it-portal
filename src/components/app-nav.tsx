@@ -26,6 +26,8 @@ const ADMIN_LINKS = [
 const CLAWBACK_LINK = { href: "/reci/clawback", label: "Clawback" };
 // Shown when /api/me reports canAdviceCheck (the sellers, Guy, Poz, Jimmy).
 const ADVICE_LINK = { href: "/advice-check", label: "Advice check" };
+// Shown when /api/me reports canRecon (Tan, Hayder, Guy, admins).
+const RECON_LINK = { href: "/reci/reconciliation", label: "Sales Reconciliation" };
 
 function isActive(pathname: string, href: string): boolean {
   if (href === "/reci/analytics") return pathname === "/reci/analytics";
@@ -40,6 +42,7 @@ function isActive(pathname: string, href: string): boolean {
     return pathname !== "/reci/analytics"
         && pathname !== "/reci/tracker"
         && pathname !== "/reci/weekly"
+        && pathname !== "/reci/reconciliation"
         && !pathname.startsWith("/reci/clawback");
   }
   return pathname === href || pathname.startsWith(href + "/");
@@ -50,6 +53,7 @@ export default function AppNav() {
   const [role, setRole] = useState<Role>("unknown");
   const [canClawback, setCanClawback] = useState(false);
   const [canAdvice, setCanAdvice] = useState(false);
+  const [canRecon, setCanRecon] = useState(false);
 
   useEffect(() => {
     // Don't bother fetching on the login page.
@@ -57,11 +61,12 @@ export default function AppNav() {
     let alive = true;
     fetch("/api/me", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((j: { role?: Role; canClawback?: boolean; canAdviceCheck?: boolean } | null) => {
+      .then((j: { role?: Role; canClawback?: boolean; canAdviceCheck?: boolean; canRecon?: boolean } | null) => {
         if (!alive || !j) return;
         if (j.role) setRole(j.role);
         if (j.canClawback) setCanClawback(true);
         if (j.canAdviceCheck) setCanAdvice(true);
+        if (j.canRecon) setCanRecon(true);
       })
       .catch(() => { /* ignore */ });
     return () => { alive = false; };
@@ -109,6 +114,22 @@ export default function AppNav() {
             </Link>
           );
         })}
+        {canRecon && (() => {
+          const active = isActive(pathname, RECON_LINK.href);
+          return (
+            <Link
+              href={RECON_LINK.href}
+              aria-current={active ? "page" : undefined}
+              className={`rounded px-3 py-1.5 text-sm font-medium transition-colors ${
+                active
+                  ? "bg-emerald-700 text-white"
+                  : "text-emerald-800 hover:bg-emerald-50"
+              }`}
+            >
+              {RECON_LINK.label}
+            </Link>
+          );
+        })()}
         {/* Clawback link is independent of admin role: sellers + Guy
             (canClawback=true but role!=='admin') also see it. */}
         {canClawback && (() => {

@@ -86,6 +86,17 @@ Benchmark case: case 8, run 317. Poz is reviewing it.
 
 **Cost**: about $1.80 per hour-long call, plus about $1.50 an hour for Transcribe.
 
+## Sales Booked Reconciliation (/reci/reconciliation)
+
+Poz's request of 10 Dec 2026. Guy is told sales are booked before they reach Poz for confirmation, sometimes a day or more before. This page puts the two side by side, a line per seller per day:
+- **Booked**: the POST IT Closes for that day, unless Tan or Hayder type a figure in.
+- **Came through**: sales (one per client) whose RECI deal record was created that day in London.
+- **Deals**: the Business Tracker count for those sales (extra apps at 0, cancelled left out).
+- **Not coming through**: typed by Tan or Hayder.
+- **Waiting**: booked sales carried forward until they come through. It starts on `SALES_RECON_START` (default 14 Dec 2026).
+
+Tan fills it in each day and Hayder can too (`SALES_RECON_EDIT_USERNAMES`). Guy views it (`SALES_RECON_VIEW_USERNAMES`). Admins have everything. The Business Tracker prints the reconciliation for its weeks at the end, so Poz's daily print includes it. It only reads the sales figures and never changes them. The tables are in migration 0039, and every change is kept in `sales_recon_history`.
+
 ## Writing the reply
 
 - Short and plain. Say what was done, link to it, and say what's still open.
