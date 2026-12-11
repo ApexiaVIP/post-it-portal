@@ -312,7 +312,7 @@ function SummaryHead({ first }: { first: string }) {
         <th className={`${TH} text-right`}>Not coming through</th>
         <th className={`${TH} text-right`}>Difference</th>
         <th className={`${TH} text-right`} title="Deal count for the sales that came through">Deals from these sales</th>
-        <th className={`${TH} text-right`} title="Deals on the Business Tracker for the same weeks">Business Tracker deals</th>
+        <th className={`${TH} text-right`} title="Deals on the Business Tracker for the same weeks, not counting the Call recordings column">Business Tracker deals</th>
         <th className={`${TH} text-right`}>Waiting at end</th>
       </tr>
     </thead>
@@ -427,7 +427,9 @@ export function ReconExplainer({ start }: { start: string }) {
     <p className="text-xs text-slate-500">
       Booked is the POST IT Closes figure unless a figure is typed in. Came through is the sales (one per client)
       that reached the RECI boards that day. Deals is the Business Tracker count for those sales, with extra apps at 0
-      and cancelled policies left out. Waiting carries booked sales forward until they come through, from {niceDate(start)}.
+      and cancelled policies left out. Sales still in the Call recordings column are left out of every figure here;
+      they come through on the day they are moved out of it. Waiting carries booked sales forward until they come
+      through, from {niceDate(start)}.
     </p>
   );
 }

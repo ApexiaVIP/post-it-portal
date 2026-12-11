@@ -126,13 +126,33 @@ export async function buildReconciliation(opts: {
       SELECT id, name, active, sort_order FROM advisers ORDER BY sort_order, name`,
     calcDays.length
       ? sql<DealRow>`
-          SELECT d.adviser_id, d.client, d.policy_type, d.provider,
-                 COALESCE(d.no_of_deals, 0)::int AS no_of_deals, d.status, d.in_call_recordings,
-                 d.booked_date::text AS booked_date,
-                 (d.created_at AT TIME ZONE 'Europe/London')::date::text AS came
-          FROM deals d
-          WHERE (d.created_at AT TIME ZONE 'Europe/London')::date BETWEEN ${calcFrom}::date AND ${calcTo}::date
-          ORDER BY d.created_at, d.id`
+          SELECT * FROM (
+            SELECT d.id, d.created_at, d.adviser_id, d.client, d.policy_type, d.provider,
+                   COALESCE(d.no_of_deals, 0)::int AS no_of_deals, d.status, d.in_call_recordings,
+                   d.booked_date::text AS booked_date,
+                   -- A sale in the Call recordings column hasn't come through
+                   -- yet (Poz, 11 Dec). One that was in it comes through on the
+                   -- day Poz moved it out; any other sale on the day it was made.
+                   ((COALESCE(
+                      CASE WHEN d.notes ILIKE 'Created from % call recording%'
+                             OR EXISTS (SELECT 1 FROM deal_history h0
+                                         WHERE h0.deal_id = d.id AND h0.note = 'moved to Call recordings')
+                        THEN (SELECT MIN(h.changed_at) FROM deal_history h
+                               WHERE h.deal_id = d.id
+                                 AND h.changed_at >= COALESCE(
+                                       (SELECT MAX(h2.changed_at) FROM deal_history h2
+                                         WHERE h2.deal_id = d.id AND h2.note = 'moved to Call recordings'),
+                                       d.created_at)
+                                 AND (h.note = 'moved from Call recordings to Not Yet Submitted'
+                                      OR (h.old_status IS NOT NULL AND h.old_status IS DISTINCT FROM h.new_status)))
+                      END,
+                      d.created_at)) AT TIME ZONE 'Europe/London')::date::text AS came
+            FROM deals d
+            WHERE NOT (d.status = 'not_yet_submitted' AND d.in_call_recordings)
+              AND (d.created_at AT TIME ZONE 'Europe/London')::date <= ${calcTo}::date
+          ) x
+          WHERE x.came BETWEEN ${calcFrom} AND ${calcTo}
+          ORDER BY x.created_at, x.id`
       : Promise.resolve({ rows: [] as DealRow[] }),
     calcDays.length
       ? orEmpty(sql<LineRow>`
@@ -147,6 +167,7 @@ export async function buildReconciliation(opts: {
       FROM deals
       WHERE year = ${year} AND week = ANY(${`{${weeks.map((w) => Math.trunc(w)).join(",")}}`}::int[])
         AND status NOT IN ('cancelled', 'clawback')
+        AND NOT (status = 'not_yet_submitted' AND in_call_recordings)
       GROUP BY adviser_id, week`,
     calcDays.length ? loadClosesFor(calcDays) : Promise.resolve({} as Record<string, Record<string, number> | null>),
   ]);

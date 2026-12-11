@@ -90,7 +90,7 @@ Benchmark case: case 8, run 317. Poz is reviewing it.
 
 Poz's request of 10 Dec 2026. Guy is told sales are booked before they reach Poz for confirmation, sometimes a day or more before. This page puts the two side by side, a line per seller per day:
 - **Booked**: the POST IT Closes for that day, unless Tan or Hayder type a figure in.
-- **Came through**: sales (one per client) whose RECI deal record was created that day in London.
+- **Came through**: sales (one per client) whose RECI deal record was created that day in London. Sales in the Call recordings column are left out of every figure on the page, including its Business Tracker deals column (Poz, 11 Dec 2026); one that was in that column comes through on the day it was moved out (from `deal_history`). The Business Tracker page itself still counts them.
 - **Deals**: the Business Tracker count for those sales (extra apps at 0, cancelled left out).
 - **Not coming through**: typed by Tan or Hayder.
 - **Waiting**: booked sales carried forward until they come through. It starts on `SALES_RECON_START` (default 14 Dec 2026).
