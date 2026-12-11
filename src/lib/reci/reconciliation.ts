@@ -30,6 +30,14 @@ export const RECON_START = isValidIsoDate(process.env.SALES_RECON_START)
   ? process.env.SALES_RECON_START
   : "2026-12-14";
 
+/**
+ * POST IT sellers who don't get a line every day (Poz, 11 Dec: take Atikur
+ * off). They still show on a day they have a booked figure or a sale.
+ */
+const LEAVE_OUT = new Set(
+  (process.env.SALES_RECON_LEAVE_OUT ?? "atikur").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+);
+
 const DEAD = new Set(["cancelled", "clawback"]);
 
 const STATUS_LABEL: Record<string, string> = {
@@ -191,9 +199,14 @@ export async function buildReconciliation(opts: {
   const dayRowByDay = new Map(daysR.rows.map((d) => [d.day, d]));
   const trackerByKey = new Map(trackerR.rows.map((t) => [`${t.adviser_id}|${t.week}`, Number(t.deals) || 0]));
 
-  // Who gets a line: the POST IT sellers always, anyone else on a day
-  // they have something.
-  const postitIds = advisers.filter((a) => postitName(a.name)).map((a) => a.id);
+  // Who gets a line: the POST IT sellers always (bar LEAVE_OUT), anyone
+  // else on a day they have something.
+  const postitIds = advisers
+    .filter((a) => postitName(a.name) && !LEAVE_OUT.has(a.name.toLowerCase()))
+    .map((a) => a.id);
+  const leftOut = advisers
+    .filter((a) => postitName(a.name) && LEAVE_OUT.has(a.name.toLowerCase()))
+    .map((a) => ({ id: a.id, pName: postitName(a.name)! }));
 
   const waiting = new Map<number, number>();     // running balance per adviser
   const lineAt = new Map<string, ReconLine>();   // `${day}|${adviser}` for every calc day
@@ -202,6 +215,7 @@ export async function buildReconciliation(opts: {
   for (const d of calcDays) {
     const sales = salesByDay.get(d) ?? new Map<string, { adviser_id: number; rows: DealRow[] }>();
     const ids = new Set<number>(postitIds);
+    for (const a of leftOut) if ((closes[d]?.[a.pName] ?? 0) > 0) ids.add(a.id);
     for (const s of sales.values()) ids.add(s.adviser_id);
     for (const l of linesR.rows) if (l.day === d) ids.add(l.adviser_id);
     for (const [id, bal] of waiting) if (bal !== 0) ids.add(id);
