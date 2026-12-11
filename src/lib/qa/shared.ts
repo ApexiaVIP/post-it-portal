@@ -109,3 +109,10 @@ export function plainReason(error: string | null): string {
   const parts = Array.from(new Set(error.split(" | ").map((x) => x.replace(/^[a-z]+: /, "").trim())));
   return parts[0].slice(0, 300);
 }
+
+/**
+ * The client's duty not to misrepresent (Pauline, 11 Dec 2026, after Hayder's
+ * 9 Dec call). The script has our own paragraph before the provider's medical
+ * disclosure warning; reading the provider's warning in full is enough.
+ */
+export const PROVIDER_WARNING_RULE = `The client's duty to take reasonable care not to misrepresent (observation form 3.4*), as TopQuote decided on 11th December 2026: where the adviser reads the provider's medical disclosure warning in full, that is enough for 3.4* and for the disclosure, even without the script's own paragraph before it ("You also have a duty to take reasonable care not to misrepresent anything"). Don't list that paragraph as missing or partly given, and don't mark 3.4* down for it. It is still a missed or partial disclosure where neither was given, or the provider's warning was cut short.`;

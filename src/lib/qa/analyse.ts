@@ -25,7 +25,7 @@ import Anthropic, { APIError } from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { sql } from "@vercel/postgres";
 import { requireUk, ukClaude } from "./uk";
-import { CALL_TYPE_LABELS, type QaCall, type CaseType } from "./shared";
+import { CALL_TYPE_LABELS, PROVIDER_WARNING_RULE, type QaCall, type CaseType } from "./shared";
 import {
   ObservationOutput, DisclosureOutput, FactsOutput, ConsistencyOutput, SuitabilityOutput, LetterOutput, StatementsOutput, Call1Output,
   type Gate2Result, type LetterResult, type StatementsRunResult, type Call1RunResult,
@@ -54,11 +54,13 @@ Judge each standard against what Openwork's criteria say it should consist of, a
 Mark NOT_APPLICABLE only where a standard genuinely does not apply to these calls (for example 3.1a when nothing is being replaced) and say why in the finding.
 Then give an outcome per stage: a stage fails if any asterisked standard in it fails.
 Set script_gap on every standard as described above, judged the same way as in the disclosures check. Where a standard needs the client to be told something on the call and the script in force only has an "Adviser:" note for it, or says to deal with it in the follow-up email, a miss is a script gap.
+${PROVIDER_WARNING_RULE}
 Add exceptions for anything else in the calls that creates a compliance, suitability or customer-outcome concern, including vulnerability indicators that were not picked up.`,
 
   disclosures: `MANDATORY DISCLOSURES.
 Check the passages the script gives the adviser to say to the client: the opening and consent to short disclosures, the three disclosure pieces, the vulnerability explanation, and every section headed MANDATORY or that the script says to read word for word or verbatim (such as the key features run-through, replacement business, the price, cooling-off, the final recap and the provider's medical disclosure warning). The Fact Find sheet's CALL CHECKS list what the opening must contain. For every one of these that applies to these calls, check whether the adviser delivered it in full and accurately: DELIVERED_IN_FULL, PARTIAL (state exactly what was missing or changed), MISSING, or NOT_APPLICABLE with the reason (for example no replacement business, so the replacement comparison does not apply). Small wording changes that keep every required element count as delivered; anything that drops or changes a required element does not.
 Also check the items the script marks MANDATORY where the adviser may use their own words, such as the liabilities question, the emergency fund question, future changes and marketing consent.
+${PROVIDER_WARNING_RULE}
 Set script_gap on every item as described above.
 Add exceptions for any disclosure that was rushed, contradicted later, or delivered in a way the client may not have understood.`,
 
