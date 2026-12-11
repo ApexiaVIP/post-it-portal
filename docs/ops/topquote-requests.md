@@ -99,6 +99,17 @@ The Confirmation Planner (/reci/confirmations) has a "Booked this week" table un
 
 Tan fills it in each day and Hayder can too (`SALES_RECON_EDIT_USERNAMES`). Guy views it (`SALES_RECON_VIEW_USERNAMES`). Admins have everything. The Business Tracker prints the reconciliation for its weeks at the end, so Poz's daily print includes it. It only reads the sales figures and never changes them. The tables are in migration 0039, and every change is kept in `sales_recon_history`.
 
+## Concert Hub notes check (/notes-check, menu "Notes check")
+
+Jimmy and Poz, 11 Dec 2026. Openwork's reviewers read the notes on Concert Hub without hearing the calls and have been failing cases on them. The seller types or pastes the notes they're about to enter (Needs, Outgoings, Recommendation, Other), and can pick their advice check for the client so the notes are held to the Fact Find sheet. The check runs in London on the advice check's model, documents and Guy's 3 Dec summary.
+- **Score out of 100**, worked out in code from the verdict on 11 points a reviewer looks for (weights in `src/lib/notes/shared.ts`, `CRITERIA`). Points that don't apply are left out and the rest scaled. Anything that could get the case failed holds the score at 59. Bands: 80+ ready, 60 to 79 improve, below 60 likely to be failed.
+- **What a reviewer would pick up**: "could get the case failed" and "likely to be queried", each with a fix.
+- **What the notes should look like**: rewritten notes using only facts from the notes and sheet; anything missing is an [ADD: ...] prompt in yellow.
+- **Check again**: each recheck points at the one before (`previous_id`), so the page shows the scores improving.
+- Dates of birth, postcodes, phone numbers, emails and long numbers are taken out before the notes are saved.
+
+Every active seller has it (`NOTES_CHECK_USERNAMES`, default tan, hayder, gurdaht, atikur, jack, ben) and sees only their own; Call QA users (Jimmy, Poz, Guy) see everyone's. The table is in migration 0040 (`notes_checks`); until it is run the page says the check isn't switched on.
+
 ## Writing the reply
 
 - Short and plain. Say what was done, link to it, and say what's still open.

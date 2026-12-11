@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getIronSession } from "iron-session";
 import {
-  sessionOptions, roleFor, canAccessPath, canUseAdviceCheck, type SessionData,
+  sessionOptions, roleFor, canAccessPath, canUseAdviceCheck, canUseNotesCheck, type SessionData,
 } from "@/lib/auth";
 
 export const config = {
@@ -22,6 +22,10 @@ export const config = {
     "/advice-check",
     "/advice-check/:path*",
     "/api/advice-check/:path*",
+    "/notes-check",
+    "/notes-check/:path*",
+    "/api/notes-check",
+    "/api/notes-check/:path*",
   ],
 };
 
@@ -44,8 +48,8 @@ export async function middleware(req: NextRequest) {
   const role = roleFor(session.username);
 
   // No role at all -> push back to login with denied flag. A seller who only
-  // has the advice check still gets in (to that and nothing else).
-  if (role === "none" && !canUseAdviceCheck(session.username)) {
+  // has the advice check or the notes check still gets in (to those and nothing else).
+  if (role === "none" && !canUseAdviceCheck(session.username) && !canUseNotesCheck(session.username)) {
     if (isApi) return NextResponse.json({ error: "forbidden" }, { status: 403 });
     const url = req.nextUrl.clone();
     url.pathname = "/login";
@@ -58,7 +62,8 @@ export async function middleware(req: NextRequest) {
   if (!canAccessPath(session.username, path)) {
     if (isApi) return NextResponse.json({ error: "forbidden" }, { status: 403 });
     const url = req.nextUrl.clone();
-    url.pathname = canAccessPath(session.username, "/") ? "/" : "/advice-check";
+    url.pathname = canAccessPath(session.username, "/") ? "/"
+      : canUseAdviceCheck(session.username) ? "/advice-check" : "/notes-check";
     return NextResponse.redirect(url);
   }
 

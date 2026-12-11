@@ -6,7 +6,7 @@ import {
   canUploadEbah, canNotifyCam,
   getEditableAdviserId,
   canViewTrackerMI, canViewAnalyticsMI, canViewConfirmationsMI, canViewCallCentreMI,
-  canUseCallQA, canUseAdviceCheck, canViewSalesRecon, canEditSalesRecon,
+  canUseCallQA, canUseAdviceCheck, canUseNotesCheck, canViewSalesRecon, canEditSalesRecon,
 } from "@/lib/auth";
 import { sql } from "@vercel/postgres";
 
@@ -28,7 +28,7 @@ export async function GET() {
   const role = roleFor(session.username);
   // Sellers / viewers may have role="none" if they're not in the dashboard
   // or data-entry lists. That's fine -- the clawback gating below covers them.
-  if (role === "none" && !isClawbackUser(session.username) && !canUseAdviceCheck(session.username)) {
+  if (role === "none" && !isClawbackUser(session.username) && !canUseAdviceCheck(session.username) && !canUseNotesCheck(session.username)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
@@ -65,6 +65,8 @@ export async function GET() {
     canCallCentre:     canViewCallCentreMI(session.username),
     canCallQA:         canUseCallQA(session.username),
     canAdviceCheck:    canUseAdviceCheck(session.username),
+    // Concert Hub notes check (Jimmy and Poz, 11 Dec 2026).
+    canNotesCheck:     canUseNotesCheck(session.username),
     // Sales Booked Reconciliation (Poz, 10 Dec 2026).
     canRecon:          canViewSalesRecon(session.username),
     canEditRecon:      canEditSalesRecon(session.username),

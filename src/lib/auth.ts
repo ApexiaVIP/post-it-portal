@@ -417,12 +417,27 @@ function isAdviceCheckPath(pathname: string): boolean {
   return pathname === "/advice-check" || pathname.startsWith("/advice-check/") || pathname.startsWith("/api/advice-check");
 }
 
+// Concert Hub notes check (Jimmy and Poz, 11 Dec 2026): every seller checks
+// the notes they are about to enter on Openwork's Concert Hub. Each sees only
+// their own; Call QA users (Jimmy, Pauline/Poz, Guy) see everyone's.
+const NOTES_CHECK_USERNAMES = parseList(process.env.NOTES_CHECK_USERNAMES ?? "tan,hayder,gurdaht,atikur,jack,ben");
+
+export function canUseNotesCheck(username: string | null | undefined): username is string {
+  if (!username) return false;
+  const u = username.toLowerCase();
+  return CALL_QA_USERNAMES.includes(u) || NOTES_CHECK_USERNAMES.includes(u);
+}
+function isNotesCheckPath(pathname: string): boolean {
+  return pathname === "/notes-check" || pathname.startsWith("/notes-check/") || pathname.startsWith("/api/notes-check");
+}
+
 export function canAccessPath(username: string | null | undefined, pathname: string): boolean {
   if (isCallQAPath(pathname)) return canUseCallQA(username);
   if (isAdviceCheckPath(pathname)) return canUseAdviceCheck(username);
+  if (isNotesCheckPath(pathname)) return canUseNotesCheck(username);
   const role = roleFor(username);
   if (role === "none") {
-    if (canUseAdviceCheck(username) && (pathname.startsWith("/api/auth") || pathname === "/api/me")) return true;
+    if ((canUseAdviceCheck(username) || canUseNotesCheck(username)) && (pathname.startsWith("/api/auth") || pathname === "/api/me")) return true;
     // Even non-roled accounts may have a clawback role attached
     if (isClawbackUser(username)) {
       return pathname.startsWith("/reci/clawback")
