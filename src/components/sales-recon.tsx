@@ -7,7 +7,7 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import {
   type ReconDay, type ReconLine, type ReconResult, type ReconSellerWeek, type ReconTotals,
-  RECON_FIELD_LABELS, formatWeeks, niceDate,
+  RECON_FIELD_LABELS, datesOfIsoWeek, formatWeeks, niceDate, weekdayShort,
 } from "@/lib/reci/recon-shared";
 
 function signed(n: number | null): string {
@@ -431,6 +431,80 @@ export function ReconExplainer({ start }: { start: string }) {
       they come through on the day they are moved out of it. Waiting carries booked sales forward until they come
       through, from {niceDate(start)}.
     </p>
+  );
+}
+
+/**
+ * Booked this week, Monday to Friday, per seller, building up through the
+ * week (Poz and Jimmy, 11 Dec 2026): sits at the top of the Business Tracker
+ * so the nightly print for Guy shows the booked figures. Booked is the same
+ * figure as the reconciliation's: the POST IT Closes unless Tan or Hayder
+ * typed one in.
+ */
+export function BookedWeekBlock({ year, week }: { year: number; week: number }) {
+  const { data, err, forbidden } = useRecon(`year=${year}&weeks=${week}`);
+  if (forbidden) return null;
+  const weekdays = datesOfIsoWeek(year, week).slice(0, 5);
+  const byDay = new Map((data?.days ?? []).map((d) => [d.date, d]));
+  const sellers: { id: number; name: string }[] = [];
+  for (const d of data?.days ?? []) {
+    for (const l of d.lines) if (!sellers.some((s) => s.id === l.adviser_id)) sellers.push({ id: l.adviser_id, name: l.name });
+  }
+  const bookedOn = (date: string, id: number | null): number | null => {
+    const d = byDay.get(date);
+    if (!d) return null;
+    if (id === null) return d.lines.reduce((n, l) => n + l.booked, 0);
+    return d.lines.find((l) => l.adviser_id === id)?.booked ?? 0;
+  };
+  const rows: { id: number | null; name: string }[] = [...sellers, { id: null, name: "Total" }];
+  return (
+    <section className="rounded-lg border-2 border-sky-700 bg-white shadow-sm print-keep">
+      <h2 className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-sky-700 bg-sky-50 px-3 py-2 text-sm font-bold uppercase tracking-wide text-sky-900">
+        <span>Booked this week: Week {week}</span>
+        <span className="text-xs font-normal normal-case tracking-normal text-slate-600">
+          {niceDate(weekdays[0])} to {niceDate(weekdays[4])}. Booked = POST IT Closes, or the figure typed on the Sales Reconciliation.
+        </span>
+      </h2>
+      {err && <div className="px-3 py-2 text-sm text-red-600">{err}</div>}
+      {!data ? (
+        <div className="px-3 py-3 text-sm text-slate-500">Loading…</div>
+      ) : (
+        <table className="w-full border-collapse text-sm">
+          <thead>
+            <tr>
+              <th className={TH}>Seller</th>
+              {weekdays.map((d) => (
+                <th key={d} className={`${TH} text-right`}>{weekdayShort(d)} {Number(d.slice(8))}</th>
+              ))}
+              <th className={`${TH} text-right`}>Week</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              let toDate = 0;
+              const isTotal = r.id === null;
+              return (
+                <tr key={r.id ?? "total"} className={isTotal ? "bg-slate-100 font-semibold" : ""}>
+                  <td className={TD}>{r.name}</td>
+                  {weekdays.map((d) => {
+                    const n = bookedOn(d, r.id);
+                    if (n === null) return <td key={d} className={`${TD} text-right text-slate-300`}>–</td>;
+                    toDate += n;
+                    return (
+                      <td key={d} className={`${TD} text-right`}>
+                        <div className="text-base">{n}</div>
+                        <div className="text-[11px] font-normal text-slate-500">to date {toDate}</div>
+                      </td>
+                    );
+                  })}
+                  <td className={`${TD} text-right text-base font-semibold`}>{toDate}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+    </section>
   );
 }
 

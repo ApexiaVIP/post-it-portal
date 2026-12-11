@@ -95,6 +95,8 @@ Poz's request of 10 Dec 2026. Guy is told sales are booked before they reach Poz
 - **Not coming through**: typed by Tan or Hayder.
 - **Waiting**: booked sales carried forward until they come through. It starts on `SALES_RECON_START` (default 14 Dec 2026).
 
+The Business Tracker also opens with a "Booked this week" table (Poz, 11 Dec 2026): Monday to Friday, booked per seller and the running total, for the current week (or the last week in scope), so the nightly print for Guy shows it. Same booked figure as the reconciliation.
+
 Tan fills it in each day and Hayder can too (`SALES_RECON_EDIT_USERNAMES`). Guy views it (`SALES_RECON_VIEW_USERNAMES`). Admins have everything. The Business Tracker prints the reconciliation for its weeks at the end, so Poz's daily print includes it. It only reads the sales figures and never changes them. The tables are in migration 0039, and every change is kept in `sales_recon_history`.
 
 ## Writing the reply
