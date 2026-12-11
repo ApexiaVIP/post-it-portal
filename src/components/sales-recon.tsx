@@ -436,8 +436,8 @@ export function ReconExplainer({ start }: { start: string }) {
 
 /**
  * Booked this week, Monday to Friday, per seller, building up through the
- * week (Poz and Jimmy, 11 Dec 2026): sits at the top of the Business Tracker
- * so the nightly print for Guy shows the booked figures. Booked is the same
+ * week (Poz and Jimmy, 11 Dec 2026): sits on the Confirmation Planner under
+ * the week totals, so the nightly print for Guy shows the booked figures. Booked is the same
  * figure as the reconciliation's: the POST IT Closes unless Tan or Hayder
  * typed one in.
  */
@@ -469,7 +469,7 @@ export function BookedWeekBlock({ year, week }: { year: number; week: number }) 
       {!data ? (
         <div className="px-3 py-3 text-sm text-slate-500">Loading…</div>
       ) : (
-        <table className="w-full border-collapse text-sm">
+        <table className="planner w-full border-collapse text-sm">
           <thead>
             <tr>
               <th className={TH}>Seller</th>

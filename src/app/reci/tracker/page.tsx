@@ -19,7 +19,7 @@
  */
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PrintButton, PrintHeader } from "@/components/print";
-import { BookedWeekBlock, ReconTrackerSection } from "@/components/sales-recon";
+import { ReconTrackerSection } from "@/components/sales-recon";
 import { isoWeekOf, weeksForMonth, weeksForQuarters, weeksInIsoYear } from "@/lib/reci/recon-shared";
 
 type ScopeKind = "year" | "quarter" | "month" | "week" | "range";
@@ -213,14 +213,6 @@ export default function BusinessTrackerPage() {
     return Array.from({ length: last }, (_, i) => i + 1);
   }, [kind, year, week, weekFrom, weekTo, month, quarters]);
 
-  // The week for the "Booked this week" block at the top (11 Dec 2026): the
-  // current week when it is in scope, otherwise the last week in scope.
-  const bookedWeek = useMemo(() => {
-    const nowWk = isoWeekOf(new Date().toISOString().slice(0, 10));
-    if (nowWk.year === year && reconWeeks.includes(nowWk.week)) return nowWk.week;
-    return reconWeeks[reconWeeks.length - 1] ?? 1;
-  }, [year, reconWeeks]);
-
   const toggleQuarter = (q: number) =>
     setQuarters((prev) => {
       const next = new Set(prev);
@@ -350,8 +342,6 @@ export default function BusinessTrackerPage() {
             { label: "Scope", value: scopeLabel },
           ]}
         />
-
-        <BookedWeekBlock year={year} week={bookedWeek} />
 
         {!data ? (
           <div className="rounded-lg border bg-white p-6 text-sm text-slate-500">

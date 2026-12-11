@@ -13,6 +13,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { PrintButton, PrintHeader } from "@/components/print";
+import { BookedWeekBlock } from "@/components/sales-recon";
 
 interface PlannerDeal {
   id: number; adviser_id: number; adviser_name: string;
@@ -173,6 +174,10 @@ export default function ConfirmationPlannerPage() {
                 );
               })()}
             </section>
+
+            {/* Booked this week, Monday to Friday per seller with the running
+                total (Poz, 11 Dec 2026), so the nightly print for Guy shows it. */}
+            <BookedWeekBlock year={data.year} week={data.week} />
 
             {data.days.map((day) => (
               <section key={day.date} className="planner-section rounded-lg border bg-white shadow-sm">
