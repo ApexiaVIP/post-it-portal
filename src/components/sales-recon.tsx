@@ -119,7 +119,7 @@ function LineRow({ line, day, canEdit, onSaved }: {
             <span className="inline-flex items-center gap-1">
               <input inputMode="numeric" value={booked} onChange={(e) => setBooked(e.target.value)}
                 placeholder={line.postit === null ? "0" : String(line.postit)}
-                title="Leave blank to use the POST IT Closes figure"
+                title="Leave blank to use the POST IT figure (UCF + CF)"
                 className={`${inputCls} no-print`} />
               <span className="print-only">{line.booked}</span>
             </span>
@@ -425,7 +425,7 @@ export function ReconReport({ data, onSaved, headline = false }: {
 export function ReconExplainer({ start }: { start: string }) {
   return (
     <p className="text-xs text-slate-500">
-      Booked is the POST IT Closes figure unless a figure is typed in. Came through is the sales (one per client)
+      Booked is the deals on the POST IT (UCF + CF) unless a figure is typed in. Came through is the sales (one per client)
       that reached the RECI boards that day. Deals is the Business Tracker count for those sales, with extra apps at 0
       and cancelled policies left out. Sales still in the Call recordings column are left out of every figure here;
       they come through on the day they are moved out of it. Waiting carries booked sales forward until they come
@@ -438,7 +438,7 @@ export function ReconExplainer({ start }: { start: string }) {
  * Booked this week, Monday to Friday, per seller, building up through the
  * week (Poz and Jimmy, 11 Dec 2026): sits on the Confirmation Planner under
  * the week totals, so the nightly print for Guy shows the booked figures. Booked is the same
- * figure as the reconciliation's: the POST IT Closes unless Tan or Hayder
+ * figure as the reconciliation's: the POST IT UCF + CF unless Tan or Hayder
  * typed one in.
  */
 export function BookedWeekBlock({ year, week }: { year: number; week: number }) {
@@ -462,7 +462,7 @@ export function BookedWeekBlock({ year, week }: { year: number; week: number }) 
       <h2 className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-sky-700 bg-sky-50 px-3 py-2 text-sm font-bold uppercase tracking-wide text-sky-900">
         <span>Booked this week: Week {week}</span>
         <span className="text-xs font-normal normal-case tracking-normal text-slate-600">
-          {niceDate(weekdays[0])} to {niceDate(weekdays[4])}. Booked = POST IT Closes, or the figure typed on the Sales Reconciliation.
+          {niceDate(weekdays[0])} to {niceDate(weekdays[4])}. Booked = POST IT UCF + CF, or the figure typed on the Sales Reconciliation.
         </span>
       </h2>
       {err && <div className="px-3 py-2 text-sm text-red-600">{err}</div>}

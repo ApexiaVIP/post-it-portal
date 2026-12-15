@@ -3,7 +3,7 @@
  */
 import { kv } from "@vercel/kv";
 import {
-  type ManualData, emptyManualData, kvKeyForDate, londonDateIso,
+  type ManualData, bookedDeals, emptyManualData, kvKeyForDate, londonDateIso,
 } from "./schema";
 
 const memoryStore: Map<string, unknown> = new Map();
@@ -55,17 +55,17 @@ export async function saveManualData(data: ManualData): Promise<void> {
 }
 
 /**
- * POST IT Closes per adviser for many days in a few round trips (the Sales
+ * POST IT booked deals (UCF + CF) per adviser for many days in a few round trips (the Sales
  * Booked Reconciliation reads up to a year of days). Days with no POST IT
  * entry come back as null. A failed batch is retried once, then read day
  * by day through loadManualDataFor so a blip can't zero a whole period.
  */
-export async function loadClosesFor(isoDates: string[]): Promise<Record<string, Record<string, number> | null>> {
+export async function loadBookedFor(isoDates: string[]): Promise<Record<string, Record<string, number> | null>> {
   const out: Record<string, Record<string, number> | null> = {};
   const pick = (m: ManualData | null): Record<string, number> | null => {
     if (!m || !m.daily) return null;
     return Object.fromEntries(
-      Object.entries(m.daily).map(([a, f]) => [a, Number((f as Record<string, number>)?.Closes ?? 0) || 0]),
+      Object.entries(m.daily).map(([a, f]) => [a, bookedDeals(f)]),
     );
   };
   if (!hasKv) {

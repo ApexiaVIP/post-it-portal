@@ -31,7 +31,7 @@ export interface ReconSale {
 export interface ReconLine extends ReconTotals {
   adviser_id: number;
   name: string;
-  postit: number | null;          // POST IT Closes, null when not on POST IT
+  postit: number | null;          // POST IT UCF + CF, null when not on POST IT
   booked_typed: number | null;    // typed figure, overrides POST IT
   waiting_bf: number | null;      // null before the running balance starts
   waiting_cf: number | null;

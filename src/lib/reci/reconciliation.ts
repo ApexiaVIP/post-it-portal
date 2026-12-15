@@ -2,8 +2,8 @@
  * Sales Booked Reconciliation (Poz, 10 Dec 2026).
  *
  * For each seller and day it puts side by side:
- *   - Booked: the sales reported to Guy as booked. The POST IT Closes for
- *     that day unless Tan or Hayder type a figure in.
+ *   - Booked: the sales reported to Guy as booked. The POST IT UCF + CF
+ *     for that day unless Tan or Hayder type a figure in.
  *   - Came through: sales (one per client) that reached Poz that day, i.e.
  *     a RECI deal record created that day in London, whether the seller
  *     dropped the recording or Poz entered it.
@@ -17,7 +17,7 @@
  * It reads the existing figures and never changes them.
  */
 import { sql } from "@vercel/postgres";
-import { loadClosesFor } from "@/lib/store";
+import { loadBookedFor } from "@/lib/store";
 import { ADVISERS as POSTIT_ADVISERS, londonDateIso } from "@/lib/schema";
 import {
   type ReconDay, type ReconHistoryRow, type ReconLine, type ReconResult, type ReconSale,
@@ -129,7 +129,7 @@ export async function buildReconciliation(opts: {
   const calcTo = lastScope < today ? lastScope : today;
   const calcDays = calcFrom <= calcTo ? dayRange(calcFrom, calcTo) : [];
 
-  const [advisersR, dealsR, linesR, daysR, trackerR, closes] = await Promise.all([
+  const [advisersR, dealsR, linesR, daysR, trackerR, postitBooked] = await Promise.all([
     sql<{ id: number; name: string; active: boolean; sort_order: number }>`
       SELECT id, name, active, sort_order FROM advisers ORDER BY sort_order, name`,
     calcDays.length
@@ -177,7 +177,7 @@ export async function buildReconciliation(opts: {
         AND status NOT IN ('cancelled', 'clawback')
         AND NOT (status = 'not_yet_submitted' AND in_call_recordings)
       GROUP BY adviser_id, week`,
-    calcDays.length ? loadClosesFor(calcDays) : Promise.resolve({} as Record<string, Record<string, number> | null>),
+    calcDays.length ? loadBookedFor(calcDays) : Promise.resolve({} as Record<string, Record<string, number> | null>),
   ]);
 
   const advisers = advisersR.rows;
@@ -215,7 +215,7 @@ export async function buildReconciliation(opts: {
   for (const d of calcDays) {
     const sales = salesByDay.get(d) ?? new Map<string, { adviser_id: number; rows: DealRow[] }>();
     const ids = new Set<number>(postitIds);
-    for (const a of leftOut) if ((closes[d]?.[a.pName] ?? 0) > 0) ids.add(a.id);
+    for (const a of leftOut) if ((postitBooked[d]?.[a.pName] ?? 0) > 0) ids.add(a.id);
     for (const s of sales.values()) ids.add(s.adviser_id);
     for (const l of linesR.rows) if (l.day === d) ids.add(l.adviser_id);
     for (const [id, bal] of waiting) if (bal !== 0) ids.add(id);
@@ -223,8 +223,8 @@ export async function buildReconciliation(opts: {
     for (const id of ids) {
       const name = nameById.get(id) ?? `Adviser ${id}`;
       const pName = postitName(name);
-      const closesDay = closes[d];
-      const postit = pName ? (closesDay ? closesDay[pName] ?? 0 : 0) : null;
+      const postitDay = postitBooked[d];
+      const postit = pName ? (postitDay ? postitDay[pName] ?? 0 : 0) : null;
       const typed = lineByKey.get(`${d}|${id}`);
       const booked = typed?.booked ?? postit ?? 0;
 

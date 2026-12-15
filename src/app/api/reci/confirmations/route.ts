@@ -17,7 +17,7 @@ import { sql } from "@vercel/postgres";
 import { getSession, canViewConfirmationsMI } from "@/lib/auth";
 import { isoWeekMonday } from "@/lib/reci/tracker";
 import { loadManualDataFor } from "@/lib/store";
-import { ADVISERS as POSTIT_ADVISERS } from "@/lib/schema";
+import { ADVISERS as POSTIT_ADVISERS, bookedDeals } from "@/lib/schema";
 import type { Deal, DealStatus, InProcessingStage } from "@/lib/reci/schema";
 
 export const dynamic = "force-dynamic";
@@ -109,7 +109,7 @@ export async function GET(req: Request) {
   `;
   const sellers = advisersR.rows;
 
-  // Post-it booked counts (Closes) per day per seller for the
+  // Post-it booked counts (UCF + CF) per day per seller for the
   // booked-vs-confirmed line. Post-it names match adviser names.
   const postItByDay: Record<string, { byName: Record<string, number>; total: number }> = {};
   for (const date of dayDates) {
@@ -117,7 +117,7 @@ export async function GET(req: Request) {
     const byName: Record<string, number> = {};
     let total = 0;
     for (const a of POSTIT_ADVISERS) {
-      const n = Number(manual.daily?.[a]?.Closes ?? 0) || 0;
+      const n = bookedDeals(manual.daily?.[a]);
       byName[a] = n;
       total += n;
     }

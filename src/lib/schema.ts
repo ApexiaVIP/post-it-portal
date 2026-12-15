@@ -35,6 +35,14 @@ export const RIC_FIELDS = [
 ] as const;
 export type RicFieldKey = (typeof RIC_FIELDS)[number]["key"];
 
+/**
+ * Deals a seller booked on a day: UCF + CF, and nothing else on the POST IT
+ * (Tan, 15 Dec 2026). Quotes and Closes aren't necessarily deals.
+ */
+export function bookedDeals(f: Partial<Record<AdviserFieldKey, number>> | null | undefined): number {
+  return (Number(f?.UCF ?? 0) || 0) + (Number(f?.CF ?? 0) || 0);
+}
+
 export interface ManualData {
   daily: Record<Adviser, Record<AdviserFieldKey, number>>;
   ric: Record<RicFieldKey, number>;
