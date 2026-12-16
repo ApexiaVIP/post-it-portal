@@ -20,6 +20,7 @@
  */
 import nodemailer from "nodemailer";
 import { sql } from "@vercel/postgres";
+import { hasLeft } from "@/lib/leavers";
 import {
   CANCELLATION_REASON_LABELS,
   type CancellationReason,
@@ -189,6 +190,20 @@ export interface CancellationEmailInput {
   changedBy: string;
 }
 
+type Seller = Pick<Adviser, "name" | "email">;
+/**
+ * The seller's own address, or null once they have left: the alert then goes
+ * to management, with Tan and Hayder copied in (Poz, 16 Dec 2026).
+ */
+function sellerEmail(a: Seller): string | null {
+  return hasLeft(a.name) ? null : a.email ?? null;
+}
+/** Who the alert greets, and whose deal it says it is. */
+const greet = (a: Seller) => (hasLeft(a.name) ? "team" : a.name);
+const whose = (a: Seller) => (hasLeft(a.name) ? `${a.name}'s` : "your");
+const oneOfDeals = (a: Seller) => `one of ${whose(a)} deals`;
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
 function gbp(n: number) {
   return n.toLocaleString("en-GB", { style: "currency", currency: "GBP", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -203,8 +218,9 @@ export async function sendCancellationEmail(i: CancellationEmailInput): Promise<
   const cc: string[] = [];
 
   // Adviser is the To. CC is Pauline / management.
-  if (i.adviser.email) {
-    to.push(i.adviser.email);
+  const own = sellerEmail(i.adviser);
+  if (own) {
+    to.push(own);
     cc.push(...ccList);
   } else if (ccList.length > 0) {
     // Adviser has no email on file — fall back to sending the alert to the CC list.
@@ -221,9 +237,9 @@ export async function sendCancellationEmail(i: CancellationEmailInput): Promise<
   const subject = `[RECI] Cancelled: ${i.deal.client} — ${reasonLabel}`;
 
   const lines = [
-    `Hi ${i.adviser.name},`,
+    `Hi ${greet(i.adviser)},`,
     ``,
-    `One of your deals has been moved to Cancelled in the RECI portal.`,
+    `${sentence(oneOfDeals(i.adviser))} has been moved to Cancelled in the RECI portal.`,
     ``,
     `  Client:        ${i.deal.client}`,
     `  Postcode:      ${i.deal.postcode || "—"}`,
@@ -241,8 +257,8 @@ export async function sendCancellationEmail(i: CancellationEmailInput): Promise<
   const text = lines.join("\n");
 
   const html =
-    `<p>Hi ${escapeHtml(i.adviser.name)},</p>` +
-    `<p>One of your deals has been moved to <strong>Cancelled</strong> in the RECI portal.</p>` +
+    `<p>Hi ${escapeHtml(greet(i.adviser))},</p>` +
+    `<p>${escapeHtml(sentence(oneOfDeals(i.adviser)))} has been moved to <strong>Cancelled</strong> in the RECI portal.</p>` +
     `<table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px">` +
     row("Client", i.deal.client) +
     row("Postcode", i.deal.postcode || "—") +
@@ -294,8 +310,9 @@ export async function sendClawbackEmail(i: ClawbackEmailInput): Promise<{ sent: 
 
   const to: string[] = [];
   const cc: string[] = [];
-  if (i.adviser.email) {
-    to.push(i.adviser.email);
+  const own = sellerEmail(i.adviser);
+  if (own) {
+    to.push(own);
     cc.push(...ccList);
   } else if (ccList.length > 0) {
     to.push(...ccList);
@@ -309,9 +326,9 @@ export async function sendClawbackEmail(i: ClawbackEmailInput): Promise<{ sent: 
   const subject = `[RECI] Clawback: ${i.deal.client}`;
 
   const lines = [
-    `Hi ${i.adviser.name},`,
+    `Hi ${greet(i.adviser)},`,
     ``,
-    `Commission has been clawed back on one of your deals in the RECI portal.`,
+    `Commission has been clawed back on ${oneOfDeals(i.adviser)} in the RECI portal.`,
     ``,
     `  Client:        ${i.deal.client}`,
     `  Week:          ${i.deal.week}`,
@@ -327,8 +344,8 @@ export async function sendClawbackEmail(i: ClawbackEmailInput): Promise<{ sent: 
   const text = lines.join("\n");
 
   const html =
-    `<p>Hi ${escapeHtml(i.adviser.name)},</p>` +
-    `<p>Commission has been <strong>clawed back</strong> on one of your deals in the RECI portal.</p>` +
+    `<p>Hi ${escapeHtml(greet(i.adviser))},</p>` +
+    `<p>Commission has been <strong>clawed back</strong> on ${escapeHtml(oneOfDeals(i.adviser))} in the RECI portal.</p>` +
     `<table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px">` +
     row("Client", i.deal.client) +
     row("Week", String(i.deal.week)) +
@@ -368,8 +385,9 @@ export async function sendNysCheckEmail(i: NysCheckEmailInput): Promise<{ sent: 
 
   const to: string[] = [];
   const cc: string[] = [];
-  if (i.adviser.email) {
-    to.push(i.adviser.email);
+  const own = sellerEmail(i.adviser);
+  if (own) {
+    to.push(own);
     cc.push(...ccList);
   } else if (ccList.length > 0) {
     to.push(...ccList);
@@ -383,9 +401,9 @@ export async function sendNysCheckEmail(i: NysCheckEmailInput): Promise<{ sent: 
   const subject = `[RECI] Deal needs review: ${i.deal.client}`;
 
   const lines = [
-    `Hi ${i.adviser.name},`,
+    `Hi ${greet(i.adviser)},`,
     ``,
-    `Pauline has reviewed one of your Not Yet Submitted deals and has flagged it for attention before it can move forward.`,
+    `Pauline has reviewed one of ${whose(i.adviser)} Not Yet Submitted deals and has flagged it for attention before it can move forward.`,
     ``,
     `  Client:       ${i.deal.client}`,
     `  Week:         ${i.deal.week}`,
@@ -401,8 +419,8 @@ export async function sendNysCheckEmail(i: NysCheckEmailInput): Promise<{ sent: 
   const text = lines.join("\n");
 
   const html =
-    `<p>Hi ${escapeHtml(i.adviser.name)},</p>` +
-    `<p>Pauline has reviewed one of your <strong>Not Yet Submitted</strong> deals and has flagged it for attention before it can move forward.</p>` +
+    `<p>Hi ${escapeHtml(greet(i.adviser))},</p>` +
+    `<p>Pauline has reviewed one of ${escapeHtml(whose(i.adviser))} <strong>Not Yet Submitted</strong> deals and has flagged it for attention before it can move forward.</p>` +
     `<table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px">` +
     row("Client", i.deal.client) +
     row("Week", String(i.deal.week)) +
@@ -457,9 +475,10 @@ export async function sendQaCallbackEmail(i: {
   const ccList = poz.length > 0 ? poz : mgmt;
   const to: string[] = [];
   const cc: string[] = [];
-  if (i.adviser.email) {
-    to.push(i.adviser.email);
-    cc.push(...ccList.filter((a) => a.toLowerCase() !== i.adviser.email!.toLowerCase()));
+  const own = sellerEmail(i.adviser);
+  if (own) {
+    to.push(own);
+    cc.push(...ccList.filter((a) => a.toLowerCase() !== own.toLowerCase()));
   } else if (ccList.length > 0) {
     to.push(...ccList);
   } else {
@@ -470,7 +489,7 @@ export async function sendQaCallbackEmail(i: {
     ? "as soon as you can, within the 30-day cancellation period"
     : "before the application is submitted";
   const intro = i.callback ? [
-    `Hi ${i.adviser.name},`,
+    `Hi ${greet(i.adviser)},`,
     ``,
     `${who} has checked the call with ${i.client}. A few things weren't covered on the call, so please call the client back ${when} and go through the points below. The times show where each one came up in the recording.`,
     ``,
@@ -479,7 +498,7 @@ export async function sendQaCallbackEmail(i: {
       : `Let ${who} know once it's done.`,
     ``,
   ] : [
-    `Hi ${i.adviser.name},`,
+    `Hi ${greet(i.adviser)},`,
     ``,
     `${who} has checked the call with ${i.client}. There's nothing to go back to the client about.${i.list ? " The learning points for your next calls are below." : ""}`,
     ``,
@@ -577,7 +596,7 @@ function guyEmail(): string | null {
 // Resolve the CAM email + name for a clawback case based on its bucket /
 // adviser_id. For adviser returns just that adviser. Anything NOT routed
 // to a named adviser (xstaff, legacy, needs_review, unknown buckets, or an
-// adviser row with no email on file) goes to Tan + Hayder: Poz 21 Sep 2026,
+// adviser who has left or has no email on file) goes to Tan + Hayder: Poz 21 Sep 2026,
 // after an orphan-case digest landed only with management.
 async function resolveCamRecipients(adviserId: number | null, bucket: string): Promise<{ to: string[]; label: string }> {
   if (bucket === "adviser" && adviserId !== null) {
@@ -585,7 +604,7 @@ async function resolveCamRecipients(adviserId: number | null, bucket: string): P
       SELECT name, email FROM advisers WHERE id = ${adviserId}
     `;
     const a = r.rows[0];
-    if (a?.email) return { to: [a.email], label: a.name };
+    if (a?.email && !hasLeft(a.name)) return { to: [a.email], label: a.name };
   }
   const r = await sql<{ name: string; email: string | null }>`
     SELECT name, email FROM advisers WHERE name = ANY(ARRAY['Tan','Hayder'])

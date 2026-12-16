@@ -11,6 +11,7 @@ import { NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
 import { sql } from "@vercel/postgres";
 import { ukStatus } from "@/lib/qa/uk";
+import { hasLeft } from "@/lib/leavers";
 import { getCheck, canSee } from "@/lib/advice/db";
 import { scrubSheet } from "@/lib/advice/scrub";
 import { requireNotesCheck, notSetUp, NOT_SET_UP, expireStale, getNotesCheck, canSeeNotes } from "@/lib/notes/db";
@@ -51,7 +52,7 @@ export async function GET() {
       [u.reviewer, u.username, u.adviserId],
     );
     const advisers = u.reviewer
-      ? (await sql<{ id: number; name: string }>`SELECT id, name FROM advisers WHERE username IS NOT NULL AND active ORDER BY name`).rows
+      ? (await sql<{ id: number; name: string }>`SELECT id, name FROM advisers WHERE username IS NOT NULL AND active ORDER BY name`).rows.filter((a) => !hasLeft(a.name))
       : [];
     const uk = ukStatus();
     return NextResponse.json({

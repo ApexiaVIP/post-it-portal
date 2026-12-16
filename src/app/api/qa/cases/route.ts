@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "@vercel/postgres";
 import { requireCallQA } from "@/lib/qa/db";
+import { hasLeft } from "@/lib/leavers";
 import { ukStatus } from "@/lib/qa/uk";
 import { advanceTranscriptions } from "@/lib/qa/calls";
 
@@ -32,7 +33,7 @@ export async function GET() {
     sql`SELECT id, name FROM advisers WHERE active = true ORDER BY sort_order, name`,
   ]);
   const uk = ukStatus();
-  return NextResponse.json({ cases: cases.rows, advisers: advisers.rows, uk: uk.ready ? { ready: true } : { ready: false, reason: uk.reason } });
+  return NextResponse.json({ cases: cases.rows, advisers: advisers.rows.filter((a) => !hasLeft(a.name)), uk: uk.ready ? { ready: true } : { ready: false, reason: uk.reason } });
 }
 
 export async function POST(req: Request) {

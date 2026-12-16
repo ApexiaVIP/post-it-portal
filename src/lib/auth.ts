@@ -14,6 +14,7 @@ import { cookies } from "next/headers";
 import { getIronSession, SessionOptions, type IronSession } from "iron-session";
 import bcrypt from "bcryptjs";
 import { sql } from "@vercel/postgres";
+import { hasLeft } from "./leavers";
 
 export interface SessionData {
   username?: string;
@@ -51,7 +52,7 @@ function loadCredentials(): Credential[] {
   for (let i = 1; i <= 10; i++) {
     const u = process.env[`ADMIN${i}_USERNAME`];
     const h = process.env[`ADMIN${i}_PASSWORD_HASH`];
-    if (u && h && !LEFT_USERNAMES.includes(u.trim().toLowerCase())) out.push({ username: u, hash: h });
+    if (u && h && !hasLeft(u)) out.push({ username: u, hash: h });
   }
   return out;
 }
@@ -90,15 +91,14 @@ export async function verifyCredentials(
 // ---------------------------------------------------------------------------
 // Leavers get no access at all, even while a login slot or a role list on
 // Vercel still names them: their login is refused and an open session is
-// turned away on the next page load. Josh left 19 Nov 2026 (Poz).
-const LEFT_USERNAMES = ["josh"];
+// turned away on the next page load. Who has left is in lib/leavers.ts.
 
 function parseList(raw: string | undefined): string[] {
   return (raw ?? "")
     .toLowerCase()
     .split(",")
     .map((s) => s.trim())
-    .filter((s) => s && !LEFT_USERNAMES.includes(s));
+    .filter((s) => s && !hasLeft(s));
 }
 
 const DASHBOARD_USERNAMES  = parseList(process.env.DASHBOARD_USERNAMES  ?? "jimmy,pauline,poz");
@@ -126,7 +126,7 @@ const RECI_SENIOR_SELLER_USERNAMES = parseList(
 // He is added after the env list so the change holds even where Vercel sets
 // RECI_JUNIOR_SELLER_USERNAMES. He still needs a login slot (ADMINn_*).
 const RECI_JUNIOR_SELLER_USERNAMES = parseList(
-  `${process.env.RECI_JUNIOR_SELLER_USERNAMES ?? "gurdaht,atikur"},ben`,
+  `${process.env.RECI_JUNIOR_SELLER_USERNAMES ?? "gurdaht"},ben`,
 );
 // Legacy env var kept as a fallback during the transition. If neither of
 // the new lists is populated and RECI_SELLER_USERNAMES is, everyone in it
@@ -401,8 +401,9 @@ function isCallQAPath(pathname: string): boolean {
 
 // Advice check (Guy, 22 Nov 2026): the sellers check their Fact Find sheet
 // and recommendation before presenting advice. Each seller sees only their
-// own checks; Call QA users (Jimmy, Pauline/Poz, Guy) see every check.
-const ADVICE_CHECK_USERNAMES = parseList(process.env.ADVICE_CHECK_USERNAMES ?? "tan,hayder,ben,gurdaht");
+// own checks; Call QA users (Jimmy, Pauline/Poz, Guy) see every check. Ben and
+// Gurdaht are on both checks whatever Vercel sets (Poz, 16 Dec 2026).
+const ADVICE_CHECK_USERNAMES = parseList(`${process.env.ADVICE_CHECK_USERNAMES ?? "tan,hayder"},ben,gurdaht`);
 
 export function canUseAdviceCheck(username: string | null | undefined): username is string {
   if (!username) return false;
@@ -420,7 +421,7 @@ function isAdviceCheckPath(pathname: string): boolean {
 // Concert Hub notes check (Jimmy and Poz, 11 Dec 2026): every seller checks
 // the notes they are about to enter on Openwork's Concert Hub. Each sees only
 // their own; Call QA users (Jimmy, Pauline/Poz, Guy) see everyone's.
-const NOTES_CHECK_USERNAMES = parseList(process.env.NOTES_CHECK_USERNAMES ?? "tan,hayder,gurdaht,atikur,jack,ben");
+const NOTES_CHECK_USERNAMES = parseList(`${process.env.NOTES_CHECK_USERNAMES ?? "tan,hayder"},ben,gurdaht`);
 
 export function canUseNotesCheck(username: string | null | undefined): username is string {
   if (!username) return false;
