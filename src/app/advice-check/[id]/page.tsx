@@ -577,7 +577,7 @@ function SrPanel({ id, sr, openLines, onChange }: { id: number; sr?: SrCheck; op
   }
 
   return (
-    <Section title="Suitability report check" note="Before you issue the suitability report, drop it in here (the Word document from ConcertHub, or a PDF). It's checked against the sheet, your recommendation, the calls and the SAF, and you get a list of what to fix first. The report isn't kept.">
+    <Section title="Suitability report check" note="Before you issue the suitability report, drop it in here (the Word document from ConcertHub, or a PDF). It's checked against the sheet, your recommendation, your Concert Hub notes, the calls and the SAF, and you get a list of what to fix first. The report isn't kept.">
       {openLines > 0 && (
         <p className="mb-2 rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
           This check still has {openLines} red line{openLines === 1 ? "" : "s"} open. Deal with {openLines === 1 ? "it" : "them"} and run the check again before you issue the report.
