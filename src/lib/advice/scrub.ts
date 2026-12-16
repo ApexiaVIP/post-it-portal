@@ -12,6 +12,21 @@ const TITLES = new Set(["mr", "mrs", "ms", "miss", "mx", "dr"]);
 const JOINERS = new Set(["and", "or", "&", "+"]);
 /** A "name" field for a firm, not a person: "Provider name: Royal London". */
 const ORGS = /\b(provider|insurer|company|employer|scheme|plan|policy|product|bank|lender|society|surgery|practice|business|firm|fund)'?s?\s*$/i;
+/**
+ * What the reader says about a name it can't make out ("Name: appears to read
+ * Anita, surname unclear"). These were taken for surnames and then taken out
+ * of the whole sheet, so "unclear", "read", "or" and "the" came out as
+ * "[left out]" everywhere (found 16 Dec 2026). Never a surname in small
+ * letters; NEVER_NAMES isn't one with a capital either.
+ */
+const COMMENT_WORDS = new Set(("a an and are as at be been being below above but by can cannot could difficult entirely field first for from handwriting "
+  + "handwritten has have hard illegible in into is it its last left legible letter letters like likely looks make mark marks may maybe middle might name names no not of "
+  + "on one only or other out part partly perhaps possible possibly probably read reading reads second seems shown similar something spelling "
+  + "spelt starts starting surname than that the then there this to two unclear uncertain unknown unreadable very was which with word words "
+  + "written age aged years old blank none also same see page box line life client partner child children son daughter wife husband appears appear").split(" "));
+const NEVER_NAMES = new Set(["unclear", "unreadable", "illegible", "surname", "handwriting", "appears", "possibly", "name", "blank"]);
+/** A name written down, rather than something said about one. */
+const NAME_ONLY_WORDS = 4;
 /** Older than this at the call, a full date is taken to be a date of birth or close to one. */
 const BIRTH_YEARS = 16;
 
@@ -40,23 +55,26 @@ function dateOut(line: string, n: number | null, whole: string): string {
  */
 function namesOut(text: string): { text: string; surnames: string[] } {
   const surnames = new Set<string>();
+  const firsts = new Set<string>();
   const lines = text.split("\n").map((line) => line.replace(/\bname\s*:\s*([^|]*)/gi, (whole, value: string, at: number) => {
     if (ORGS.test(line.slice(0, at))) return whole;
     let first = false;
     let cut = false;
+    const nameOnly = value.trim().split(/\s+/).length <= NAME_ONLY_WORDS;
     const kept = value.split(/(\s+)/).filter((w) => {
       if (/^\s*$/.test(w) || /^[\[(]/.test(w) || /[\])]$/.test(w)) return !(cut && /^\[unclear\]$/i.test(w));
       const bare = w.replace(/[^A-Za-z'\-]/g, "");
       if (!bare || TITLES.has(bare.toLowerCase())) return true;
       if (JOINERS.has(w.toLowerCase())) { first = false; cut = false; return true; }
-      if (!first) { first = true; cut = false; return true; }
-      if (bare.length >= 2) surnames.add(bare);
+      if (COMMENT_WORDS.has(bare) || NEVER_NAMES.has(bare.toLowerCase())) return true;
+      if (!first) { first = true; cut = false; firsts.add(bare.toLowerCase()); return true; }
+      if (bare.length >= 2 && (nameOnly || /^[^a-z]*[A-Z]/.test(bare))) surnames.add(bare);
       cut = true;
       return false;
     }).join("").replace(/\s{2,}/g, " ").trimEnd();
     return whole.slice(0, whole.length - value.length) + kept + (kept === value.trimEnd() ? (value.match(/\s*$/)?.[0] ?? "") : " [left out]");
   }));
-  return { text: lines.join("\n"), surnames: [...surnames] };
+  return { text: lines.join("\n"), surnames: [...surnames].filter((x) => !firsts.has(x.toLowerCase())) };
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
