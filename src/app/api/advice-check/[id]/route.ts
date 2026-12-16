@@ -6,10 +6,10 @@
  */
 import { NextResponse } from "next/server";
 import { sql } from "@vercel/postgres";
-import { requireAdviceCheck, getCheck, canSee } from "@/lib/advice/db";
+import { requireAdviceCheck, getCheck, canSee, chainOf, notesScores, latestNotes } from "@/lib/advice/db";
 import { expireStaleChecks, readyCalls, checkCall } from "@/lib/advice/run";
 import { runCostUsd } from "@/lib/qa/cost";
-import type { AdviceCheckResult } from "@/lib/advice/shared";
+import { caseProgress, type AdviceCheckResult } from "@/lib/advice/shared";
 import type { StatementsRunResult } from "@/lib/qa/schemas";
 
 export const dynamic = "force-dynamic";
@@ -46,12 +46,20 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     ? (await sql<{ deal_id: number | null }>`SELECT deal_id FROM qa_cases WHERE id = ${c.qa_case_id}`).rows[0]?.deal_id ?? null
     : null;
 
+  // Ready for Pauline, or what is still to do (Poz, 16 Dec 2026).
+  let progress = null;
+  if (c.status === "done") {
+    const chain = await chainOf(c.id);
+    progress = caseProgress(c.result, latestNotes(chain, await notesScores(chain)));
+  }
+
   const { usage, standards, ...check } = c;
   return NextResponse.json({
     check,
     pages: pages.rows[0]?.n ?? 0,
     previous: prev ? { id: prev.id, created_at: prev.created_at, gaps: prev.result?.gaps ?? [] } : null,
     next_id: next.rows[0]?.id ?? null,
+    progress,
     calls_ready: calls,
     linked_deal_id: linkedDeal,
     against_calls: stmts && (stmts.status !== "done" || stmts.result?.from_check === c.id) ? stmts : null,

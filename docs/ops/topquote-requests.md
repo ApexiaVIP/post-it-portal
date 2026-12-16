@@ -37,12 +37,12 @@ Open question (19 Nov 2026): is master `7781115` New OW? Covers Tan's case 1989 
 3. Login: Jimmy adds `ADMINn_USERNAME` and `ADMINn_PASSWORD_HASH` on Vercel (production) and redeploys. Only Jimmy sets the password and sends it.
 
 **A seller has left**
-1. `advisers.active = false`.
-2. Remove them from `ADVISERS` in `src/lib/schema.ts`.
-3. Add their login username to `LEFT_USERNAMES` in `src/lib/auth.ts`.
+1. Add their login username to `LEFT_USERNAMES` in `src/lib/leavers.ts`. Their login is refused, they get no emails (management, Tan and Hayder get them instead) and they come off the advice check, notes check and Call QA lists.
+2. If they have sales this year, leave `advisers.active` as it is: the Business Tracker only lists active advisers. Leave them in `ADVISERS` in `src/lib/schema.ts` too, or the team totals for past weeks drop.
+3. If they have no sales or figures, set `advisers.active = false` and take them out of `ADVISERS`.
 4. Move any open clawback cases to whoever Poz names.
 
-Advisers (Nov 2026): Tan, Hayder, Gurdaht, Atikur, Ben (id 7, seller code 9305459). Josh (id 8) left 19 Nov 2026.
+Advisers (Nov 2026): Tan, Hayder, Gurdaht, Atikur, Ben (id 7, seller code 9305459). Josh (id 8) left 19 Nov 2026; Jack (id 5) and Atikur had left by 16 Dec 2026.
 3CX extensions: Tan 1009, Hayder 1004, Gurdaht 1011, Atikur 1019, Ben 1002.
 
 ## Call QA (/qa)
@@ -73,6 +73,8 @@ The Fact Find can be completed online (/advice-check/form, 24 Nov 2026), so noth
 3. Match the paper question for question, in its order. Sellers fill the paper on the call and type it in at the end, and Openwork needn't approve the online form as long as it is the same as the paper (Guy, 26 Nov 2026). Anything the paper has no box for goes in "Not on the paper sheet" near the end, or at the foot of a policy card.
 
 After the advice call the seller gets the Concert Hub page (24 Nov 2026, from Guy's screenshots): the needs, the reasons for amount, term and provider, replacements, the reason for each need not covered, and three notes (Needs, Outgoings, Recommendation), in the order of Concert Hub's screens. It takes the place of the seven headings in Part 3 of Guy's instructions. Concert Hub writes the suitability report from those choices, so nothing is suggested that the sheet doesn't back: it shows "Not on your sheet" instead, and a need left uncovered with no reason is a red line. So is cover cut back to fit a budget that wasn't all used, unless the sheet's own words say why (25 Nov 2026). Words the form records once for a couple are never put down to one of them by name. The full justification and the statements are folded away under "For the file".
+
+**Complete or incomplete** (Poz, 16 Dec 2026): a case shows INCOMPLETE at the top of its check, on the printed copy and in the list until the advice check has no red lines after the advice call, its Concert Hub notes score 80 or more on the Notes check (with this client picked), and the suitability report has been checked with nothing left to fix. It reads what the checks saved; nobody ticks it by hand. The rule is `caseProgress` in `src/lib/advice/shared.ts`. A case that needs Guy stays incomplete.
 
 **Concert Hub's drop-down lists** are in `HUB_DROPDOWNS`, `src/lib/advice/concert-hub.ts`, as its screens showed them on 24 Nov 2026 (James Evans). If Openwork changes them, change them there. A need already covered goes down as identified with "Existing Arrangements to Meet the Need". The screenshots show a real case: keep them out of the repo and the portal.
 
@@ -108,7 +110,7 @@ Jimmy and Poz, 11 Dec 2026. Openwork's reviewers read the notes on Concert Hub w
 - **Check again**: each recheck points at the one before (`previous_id`), so the page shows the scores improving.
 - Dates of birth, postcodes, phone numbers, emails and long numbers are taken out before the notes are saved.
 
-Every active seller has it (`NOTES_CHECK_USERNAMES`, default tan, hayder, gurdaht, atikur, jack, ben) and sees only their own; Call QA users (Jimmy, Poz, Guy) see everyone's. The table is in migration 0040 (`notes_checks`); until it is run the page says the check isn't switched on.
+Every active seller has it (`NOTES_CHECK_USERNAMES`, default tan, hayder; Ben and Gurdaht are always on) and sees only their own; Call QA users (Jimmy, Poz, Guy) see everyone's. The table is in migration 0040 (`notes_checks`); until it is run the page says the check isn't switched on.
 
 ## Writing the reply
 

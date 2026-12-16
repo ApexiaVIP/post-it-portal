@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { READINESS_STYLE, type CheckSummary } from "@/lib/advice/shared";
+import { READINESS_STYLE, type CaseProgress, type CheckSummary } from "@/lib/advice/shared";
 
 interface Row {
   id: number;
@@ -24,6 +24,8 @@ interface Row {
   started_at: string | null;
   finished_at: string | null;
   summary: CheckSummary | null;
+  /** On the newest check of each case. */
+  progress: CaseProgress | null;
 }
 interface FormLite {
   id: number; adviser_id: number | null; adviser_name: string | null; created_by: string; client_label: string; fact_find_date: string;
@@ -169,6 +171,7 @@ export default function AdviceCheckListPage() {
                 <th className="px-3 py-2">Fact find</th>
                 <th className="px-3 py-2">Calls</th>
                 <th className="px-3 py-2">Outcome</th>
+                <th className="px-3 py-2">Case</th>
                 <th className="px-3 py-2">Run</th>
               </tr>
             </thead>
@@ -184,6 +187,14 @@ export default function AdviceCheckListPage() {
                   <td className="px-3 py-2 whitespace-nowrap">{fmtDay(c.fact_find_date)}</td>
                   <td className="px-3 py-2">{c.case_type === "one_call" ? "One" : "Two"}</td>
                   <td className="px-3 py-2"><StatusChip row={c} /></td>
+                  <td className="px-3 py-2">
+                    {c.progress && (
+                      <span title={c.progress.steps.map((s) => `${s.title}. ${s.detail}`).join("\n")}
+                        className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold ${c.progress.complete ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>
+                        {c.progress.complete ? "Complete" : `Incomplete, ${c.progress.left} to do`}
+                      </span>
+                    )}
+                  </td>
                   <td className="px-3 py-2 whitespace-nowrap text-slate-500">
                     {new Date(c.created_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                   </td>

@@ -6,11 +6,12 @@
  */
 import { NextResponse } from "next/server";
 import { sql } from "@vercel/postgres";
-import { requireAdviceCheck, getCheck, canSee } from "@/lib/advice/db";
+import { requireAdviceCheck, getCheck, canSee, notesScores, latestNotes } from "@/lib/advice/db";
 import { expireStaleChecks } from "@/lib/advice/run";
-import { HOW_DEALT, summarise, type AdviceCheckResult } from "@/lib/advice/shared";
+import { HOW_DEALT, caseProgress, summarise, type AdviceCheckResult } from "@/lib/advice/shared";
 import { answersBlock, notesBlock } from "@/lib/advice/repeat";
 import { ukStatus } from "@/lib/qa/uk";
+import { hasLeft } from "@/lib/leavers";
 
 export const dynamic = "force-dynamic";
 export const preferredRegion = "lhr1";
@@ -36,11 +37,24 @@ export async function GET() {
   );
   const advisers = u.reviewer
     ? (await sql<{ id: number; name: string }>`
-        SELECT id, name FROM advisers WHERE username IS NOT NULL AND active ORDER BY name`).rows
+        SELECT id, name FROM advisers WHERE username IS NOT NULL AND active ORDER BY name`).rows.filter((a) => !hasLeft(a.name))
     : [];
   const uk = ukStatus();
+  // Each case shows as complete or not on its newest check only (Poz, 16 Dec 2026).
+  const scores = await notesScores(r.rows.map((k) => k.id));
+  const previous = new Map(r.rows.map((k) => [k.id, k.previous_id]));
+  const repeated = new Set(r.rows.map((k) => k.previous_id));
+  const chain = (id: number): number[] => {
+    const ids: number[] = [];
+    for (let at: number | null | undefined = id; at != null && !ids.includes(at); at = previous.get(at)) ids.push(at);
+    return ids;
+  };
   return NextResponse.json({
-    checks: r.rows.map(({ result, ...k }) => ({ ...k, summary: k.status === "done" ? summarise(result) : null })),
+    checks: r.rows.map(({ result, ...k }) => ({
+      ...k,
+      summary: k.status === "done" ? summarise(result) : null,
+      progress: k.status === "done" && !repeated.has(k.id) ? caseProgress(result, latestNotes(chain(k.id), scores)) : null,
+    })),
     me: { username: u.username, reviewer: u.reviewer, adviser_id: u.adviserId },
     advisers,
     uk: uk.ready ? { ready: true } : { ready: false, reason: uk.reason },

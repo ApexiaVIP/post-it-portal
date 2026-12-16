@@ -375,6 +375,50 @@ export function summarise(r: AdviceCheckResult | null | undefined): CheckSummary
   return { readiness, redLines, smaller, onPage, missing, declined, notOnSheet, fromCall, label };
 }
 
+/** The score Concert Hub notes need before they go in (Jimmy and Poz, 11 and 16 Dec 2026). */
+export const NOTES_PASS = 80;
+/** The latest finished notes check on a case. */
+export interface NotesScore { id: number; score: number | null }
+export interface CaseStep { key: "advice" | "notes" | "report"; title: string; done: boolean; detail: string }
+export interface CaseProgress { complete: boolean; left: number; steps: CaseStep[] }
+
+/**
+ * Whether a case is ready for Pauline (Poz, 16 Dec 2026: sellers were handing
+ * over printed checks with points still open). It is incomplete until the
+ * advice check has no red lines, the Concert Hub notes score 80 or more, and
+ * the suitability report has been checked with nothing left to fix. It reads
+ * what the checks saved and nobody can tick it by hand. Running the advice
+ * check again means checking the report again, as the case has changed.
+ */
+export function caseProgress(r: AdviceCheckResult | null | undefined, notes: NotesScore | null): CaseProgress | null {
+  const sum = summarise(r);
+  if (!r || !sum) return null;
+  const before = r.stage === "before_advice";
+  const open = ["doesnt_fit", "speak_to_guy", "no_recommendation", "unclear", "red_lines"].includes(sum.readiness);
+  const sr = r.sr_check;
+  const fixes = sr?.output?.fix_before_issue.length ?? 0;
+  const srDone = !before && sr?.status === "done" && sr.output?.verdict === "READY_TO_ISSUE" && fixes === 0;
+  const passed = notes?.score != null && notes.score >= NOTES_PASS;
+  const steps: CaseStep[] = [
+    {
+      key: "advice", title: "Advice check: no red lines", done: !open && !before,
+      detail: open ? sum.label : before ? "Run it again after the advice call" : "No red lines",
+    },
+    {
+      key: "notes", title: `Concert Hub notes: ${NOTES_PASS} or more`, done: passed,
+      detail: notes?.score == null ? "Not checked yet" : `Scored ${notes.score}${passed ? "" : ": improve them and check again"}`,
+    },
+    {
+      key: "report", title: "Suitability report: nothing left to fix", done: srDone,
+      detail: srDone ? "Checked, ready to issue"
+        : sr?.status === "done" ? `${fixes || "Some"} point${fixes === 1 ? "" : "s"} to fix, then check it again`
+        : sr?.status === "running" ? "Being checked" : "Not checked yet",
+    },
+  ];
+  const left = steps.filter((s) => !s.done).length;
+  return { complete: left === 0, left, steps };
+}
+
 export const READINESS_STYLE: Record<Readiness, string> = {
   doesnt_fit: "bg-red-100 text-red-800",
   speak_to_guy: "bg-red-100 text-red-800",

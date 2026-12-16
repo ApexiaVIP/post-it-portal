@@ -16,7 +16,7 @@ import {
   READINESS_STYLE, RED_LINE_KIND_LABEL, SCENARIO_LABEL, VERDICT_LABEL, FROM_CALL_LABEL, justificationText, summarise, unreadable,
   CALL_COVERAGE_LABEL, HOW_DEALT_LABEL, SR_ELEMENT_LABEL, SR_ELEMENT_STATUS_LABEL, SR_REPLACEMENT_LABEL,
   type AdviceCheckResult, type CallCoverage, type CallsReview, type CheckCall, type GapItem, type GapStatus,
-  type SrCheck, type SrElementStatus,
+  type CaseProgress, type SrCheck, type SrElementStatus,
 } from "@/lib/advice/shared";
 import { hubFilled } from "@/lib/advice/concert-hub";
 import { ConcertHubPage } from "@/components/concert-hub-page";
@@ -50,6 +50,7 @@ interface Detail {
   pages: number;
   previous: { id: number; created_at: string; gaps: { item: GapItem; status: GapStatus }[] } | null;
   next_id: number | null;
+  progress: CaseProgress | null;
   /** The linked sale's transcribed calls. */
   calls_ready: CheckCall[];
   against_calls: { id: number; status: string; result: StatementsRunResult | null; error: string | null; finished_at: string | null } | null;
@@ -234,6 +235,7 @@ export default function AdviceCheckPage() {
 
       {r && sum && (
         <>
+          {data.progress && <Progress p={data.progress} newer={data.next_id} before={before} />}
           <Verdict r={r} />
 
           <div className={`mt-4 rounded-lg border-2 p-4 ${sum.readiness === "ready" ? "border-emerald-600 bg-emerald-50" : ["missing", "confirm", "no_recommendation", "unclear"].includes(sum.readiness) ? "border-amber-500 bg-amber-50" : "border-red-600 bg-red-50"}`}>
@@ -320,7 +322,7 @@ export default function AdviceCheckPage() {
             </Section>
           )}
 
-          {!before && <SrPanel id={c.id} sr={r.sr_check} openLines={r.red_lines.length} onChange={load} />}
+          {!before && <div id="report"><SrPanel id={c.id} sr={r.sr_check} openLines={r.red_lines.length} onChange={load} /></div>}
 
           {data.against_calls && <AgainstCalls run={data.against_calls} r={r} />}
 
@@ -423,6 +425,34 @@ export default function AdviceCheckPage() {
         </div>
       )}
     </main>
+  );
+}
+
+/**
+ * Whether the case can go to Pauline (Poz, 16 Dec 2026). It prints with the
+ * check, at the top, so a printed copy shows what was still open.
+ */
+function Progress({ p, newer, before }: { p: CaseProgress; newer: number | null; before: boolean }) {
+  const complete = p.complete && !newer;
+  return (
+    <div className={`mt-4 break-inside-avoid rounded-lg border-2 p-4 ${complete ? "border-emerald-600 bg-emerald-50" : "border-red-600 bg-red-50"}`}>
+      <p className={`text-lg font-bold ${complete ? "text-emerald-800" : "text-red-800"}`}>
+        {newer ? "REPLACED: use the newer check on this case" : complete ? "COMPLETE: ready for Pauline" : "INCOMPLETE: not ready for Pauline"}
+      </p>
+      {!newer && (
+        <ul className="mt-2 space-y-1 text-sm">
+          {p.steps.map((s) => (
+            <li key={s.key} className="flex flex-wrap items-baseline gap-2">
+              <span className={`w-14 rounded px-1.5 py-0.5 text-center text-[11px] font-semibold ${s.done ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>{s.done ? "Done" : "To do"}</span>
+              <span className="font-medium">{s.title}</span>
+              <span className="text-slate-600">{s.detail}</span>
+              {s.key === "notes" && !s.done && <Link href="/notes-check" className="no-print text-teal-800 underline">Open the Notes check and pick this client</Link>}
+              {s.key === "report" && !s.done && s.detail !== "Being checked" && !before && <a href="#report" className="no-print text-teal-800 underline">Go to the report check</a>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 

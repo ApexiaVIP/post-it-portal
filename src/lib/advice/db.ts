@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { sql } from "@vercel/postgres";
 import { getSession, canUseAdviceCheck, isAdviceReviewer } from "@/lib/auth";
 import type { CaseType } from "@/lib/qa/shared";
-import type { AdviceCheckResult, CheckStatus } from "./shared";
+import type { AdviceCheckResult, CheckStatus, NotesScore } from "./shared";
 
 export interface AdviceUser {
   username: string;
@@ -70,4 +70,45 @@ export async function getCheck(id: number): Promise<CheckRow | null> {
 /** A seller's own check: they ran it, or it is on their adviser record. */
 export function canSee(u: AdviceUser, c: Pick<CheckRow, "created_by" | "adviser_id">): boolean {
   return u.reviewer || c.created_by === u.username || (u.adviserId !== null && c.adviser_id === u.adviserId);
+}
+
+/**
+ * The latest finished notes check for each advice check, so a case can show
+ * whether its Concert Hub notes have passed. A notes check can be held to an
+ * earlier run of the same advice check, so callers look along the chain.
+ */
+export async function notesScores(checkIds: number[]): Promise<Map<number, NotesScore & { created_at: string }>> {
+  if (checkIds.length === 0) return new Map();
+  try {
+    const r = await sql.query<NotesScore & { advice_check_id: number; created_at: string }>(
+      `SELECT DISTINCT ON (advice_check_id) advice_check_id, id, score, created_at::text AS created_at
+         FROM notes_checks
+        WHERE advice_check_id = ANY($1::int[]) AND status = 'done' AND deleted_at IS NULL
+        ORDER BY advice_check_id, created_at DESC, id DESC`,
+      [checkIds],
+    );
+    return new Map(r.rows.map((x) => [x.advice_check_id, { id: x.id, score: x.score, created_at: x.created_at }]));
+  } catch (e) {
+    if ((e as { code?: string })?.code === "42P01") return new Map();
+    throw e;
+  }
+}
+
+/** This check and the ones it repeats, newest first. */
+export async function chainOf(id: number): Promise<number[]> {
+  const r = await sql<{ id: number }>`
+    WITH RECURSIVE chain AS (
+      SELECT id, previous_id, 1 AS depth FROM advice_checks WHERE id = ${id}
+      UNION ALL
+      SELECT k.id, k.previous_id, chain.depth + 1 FROM advice_checks k JOIN chain ON k.id = chain.previous_id WHERE chain.depth < 50
+    )
+    SELECT id FROM chain ORDER BY depth`;
+  return r.rows.map((x) => x.id);
+}
+
+/** The newest notes check along a chain of advice checks. */
+export function latestNotes(chain: number[], scores: Awaited<ReturnType<typeof notesScores>>): NotesScore | null {
+  const found = chain.map((id) => scores.get(id)).filter((x): x is NotesScore & { created_at: string } => !!x);
+  found.sort((a, b) => b.id - a.id);
+  return found[0] ? { id: found[0].id, score: found[0].score } : null;
 }
