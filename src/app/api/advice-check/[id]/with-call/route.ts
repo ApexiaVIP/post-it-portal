@@ -25,7 +25,7 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
   if (c.status !== "done" || !c.sheet_text) return NextResponse.json({ error: "Run the check on the sheet first." }, { status: 409 });
   const answers = c.result?.responses ?? {};
   const calls = c.qa_case_id ? await readyCalls(c.qa_case_id, false) : [];
-  if (calls.length === 0 && Object.keys(answers).length === 0) {
+  if (calls.length === 0 && Object.keys(answers).length === 0 && !c.previous_id) {
     return NextResponse.json({ error: c.qa_case_id ? "The sale's call isn't transcribed yet." : "Answer the points first, or link this check to the sale on its Call QA case." }, { status: 409 });
   }
   // Every red line answered: fill in the Concert Hub page whatever is left.

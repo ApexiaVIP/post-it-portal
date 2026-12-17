@@ -18,9 +18,9 @@
  */
 import {
   ALWAYS_RED, ANSWERS_HEADING, GAP_ITEMS, HOW_DEALT, HOW_DEALT_LABEL, NOTES_HEADING, RED_LINE_KIND_LABEL,
-  type AdviceCheckResult, type Fit, type GapItem, type GapStatus, type HowDealt, type RedLine, type RedLineRecord, type RepeatInfo,
+  type AdviceCheckResult, type EarlierAnswer, type Fit, type GapItem, type GapStatus, type HowDealt, type RedLine, type RedLineRecord, type RepeatInfo,
 } from "./shared";
-import { personName, POINT_HOW_LABEL, responsesText } from "./case";
+import { answersText, personName, POINT_HOW_LABEL } from "./case";
 
 /** What the model adds on a repeat (RepeatCheckOutput). */
 export interface RepeatExtras {
@@ -154,7 +154,7 @@ const MAX_CHANGED_LINES = 150;
 /** The earlier check and what changed since, for the model. */
 export function repeatText(
   prevId: number, prev: AdviceCheckResult, prevSheet: string | null, sheet: string,
-  o: { stageChanged: boolean; newCalls: boolean; olderRules?: boolean },
+  o: { stageChanged: boolean; newCalls: boolean; olderRules?: boolean; answers?: EarlierAnswer[] },
 ): string {
   const how = HOW_DEALT.map((h) => `"${HOW_DEALT_LABEL[h]}"`).join(", ");
   const lines = prev.red_lines.length
@@ -178,9 +178,13 @@ export function repeatText(
     }
   }
   // Answered on the check itself, without keying the sheet again (Poz, 17 Dec 2026).
-  const answered = responsesText(prev);
+  const answered = answersText(o.answers ?? []);
   const answeredNote = answered ? `
-- The adviser has also answered points on the earlier check itself (THE ADVISER'S ANSWERS, below). Each counts as the sheet and as a change since, in the same way as an answer under ${ANSWERS_HEADING}, and the same limits apply. "${POINT_HOW_LABEL.CORRECTED}" means the sheet was read wrongly: their correction replaces what the sheet text says, everywhere. "${POINT_HOW_LABEL.SHEET_UPDATED}" means it is on the paper sheet now, so leave it out of from_call. "${POINT_HOW_LABEL.LEFT_OUT}" means leave it out of everything. One accepted by Pauline or Guy is settled: don't raise it again in any list, unless the sheet or a call plainly contradicts it, and then say what does. One sent back is still open.` : "";
+- The adviser has also answered points on this case's earlier checks (THE ADVISER'S ANSWERS, below). Each counts as the sheet and as a change since, in the same way as an answer under ${ANSWERS_HEADING}, and the same limits apply. "${POINT_HOW_LABEL.CORRECTED}" means the sheet was read wrongly: their correction replaces what the sheet text says, everywhere. "${POINT_HOW_LABEL.SHEET_UPDATED}" means it is on the paper sheet now, so leave it out of from_call. "${POINT_HOW_LABEL.LEFT_OUT}" means leave it out of everything. One accepted by Pauline or Guy is settled: don't raise it again in any list, unless the sheet or a call plainly contradicts it, and then say what does. One sent back is still open.` : "";
+  const told = prev.calls_review?.disclosures ?? [];
+  // The recording is the same one, so what was said on it can't have changed (Tan, 17 Dec 2026).
+  const sameCall = !o.newCalls && !o.stageChanged && !!prev.calls_review ? `
+- The sale's recording is the same one the earlier check read, so what was said on it hasn't changed. Keep each disclosure it listed (ITS DISCLOSURES, below) as it was, in the same words, unless the notes on how to judge these points or the adviser's answer, checked against the call, show it was given: then leave it out, or narrow it to the part and the policies that are left. Don't make one wider or harsher. Add one the earlier check didn't list only where the call plainly shows it was missed.` : "";
   const alsoNew = [
     o.stageChanged ? "The recommendation has now been presented, so this check is after the advice call where the earlier one was before it." : "",
     o.newCalls ? "The sale's recorded call is new since the earlier check." : "",
@@ -198,7 +202,7 @@ The adviser ran this check before (check ${prevId}), put right what they could, 
 - Under ${NOTES_HEADING} the adviser may clarify what the check misread or misunderstood. Treat the notes the same way: a correction, or what was already obtained, counts as the sheet; an assertion settles nothing.
 - In earlier, why is read by Pauline and Guy alongside the original red line and the adviser's answer, to see why the case is fit to go on: for a cleared line, say what settled it; for one still open, only what is still needed.
 - If something specific is still needed, the red line stays: carry it into red_lines with earlier set to its number, and say only what is still needed, never what has already been answered. Don't ask for more detail on a point the answer has settled.
-- A gap check item the earlier check doesn't have at all (for example replacement) is new to the check, not a change to the case: judge it from the sheet and the calls.${answeredNote}
+- A gap check item the earlier check doesn't have at all (for example replacement) is new to the check, not a change to the case: judge it from the sheet and the calls.${sameCall}${answeredNote}
 - A new red line (earlier 0) is only for a problem a change since raises${alsoNew ? ", or what the new stage or call raises" : ""}, with that change in new_because. Don't turn a smaller gap the earlier check left out of its red lines into one, and don't reword or split an earlier red line into new ones.
 - Keep the fit as the earlier check had it unless a change bears on it, or it was DOES_NOT_FIT or CANNOT_TELL only because something wasn't recorded or explained: judge that again by the rule on what fit is about. If it is worse, give the change in fit_changed_because.
 ${alsoNew ? `- ${alsoNew}\n` : ""}${rules}
@@ -208,7 +212,7 @@ Its red lines, numbered:
 ${lines}
 Its gap check:
 ${gaps}
-${answered ? `\nTHE ADVISER'S ANSWERS (saved on check ${prevId})\n${answered}\n` : ""}
+${sameCall ? `Its disclosures:\n${told.map((d) => `- ${d.disclosure}: ${d.status}. ${d.note}`).join("\n") || "None listed."}\n` : ""}${answered ? `\nTHE ADVISER'S ANSWERS (saved on this case's earlier checks)\n${answered}\n` : ""}
 WHAT CHANGED ON THE SHEET SINCE
 ${changes}`;
 }

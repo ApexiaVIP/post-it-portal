@@ -185,7 +185,7 @@ export default function AdviceCheckPage() {
   const newCalls = data.calls_ready.filter((k) => !usedCalls.some((u) => u.id === k.id));
   const canAddCall = c.status === "done" && !!c.sheet_text && newCalls.length > 0 && !data.next_id;
   const responses = r?.responses ?? {};
-  const canRunAnswers = !canAddCall && c.status === "done" && !!c.sheet_text && Object.keys(responses).length > 0 && !data.next_id;
+  const canRunAnswers = !canAddCall && c.status === "done" && !!c.sheet_text && (Object.keys(responses).length > 0 || !!c.previous_id) && !data.next_id;
   const points = new Map(pointsOf(r).map((p) => [p.key, p]));
   const ctx: AnswerContext = { checkId: c.id, responses, reviewer: data.me.reviewer, locked: !!data.next_id, onSaved: load };
   const answer = (key: string) => <PointAnswer key={key} point={points.get(key)} ctx={ctx} />;
@@ -213,6 +213,7 @@ export default function AdviceCheckPage() {
           {c.previous_id && <p className="text-xs text-slate-500">Repeats <Link href={`/advice-check/${c.previous_id}`} className="underline">the earlier check</Link>.</p>}
           {data.next_id && <p className="text-xs font-semibold text-amber-800">There is a newer check on this case: <Link href={`/advice-check/${data.next_id}`} className="underline">open it</Link>.</p>}
           {usedCalls.length > 0 && <p className="text-xs text-slate-600">Checked with the sheet and the recorded call: {usedCalls.map(callLine).join("; ")}.</p>}
+          {canRunAnswers && <p className="no-print mt-1 max-w-xl text-xs text-slate-600">You don&apos;t need to run it again once you&apos;ve answered: Pauline sees your answers here. Only run it again if the sheet or the recommendation has changed, or the check misread something that matters. Your answers come with it.</p>}
           {canAddCall && <p className="no-print text-xs font-semibold text-teal-800">The sale&apos;s call is transcribed: run this again with the call, so what the call covers comes off the list.</p>}
         </div>
         <div className="no-print flex flex-wrap gap-2 text-sm">
@@ -361,7 +362,7 @@ export default function AdviceCheckPage() {
           </div>
 
           <Changes previous={data.previous} r={r} />
-          <EarlierAnswers answers={data.previous?.answers ?? []} />
+          <EarlierAnswers answers={r.earlier_answers ? r.earlier_answers.map((x, i) => ({ point: { key: `earlier-${i}`, tag: x.tag, text: x.text }, answer: x.answer })) : data.previous?.answers ?? []} />
 
           {hubFilled(r.hub) && (
             <Section title="Concert Hub" note={`Work down this with Concert Hub open: it's in the order of the screens. Check every choice and note against what was said on the call. Where something is marked in amber, don't choose for yourself: put it right first. If you've corrected something above, correct it here as well.`}>

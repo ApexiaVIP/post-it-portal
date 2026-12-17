@@ -77,7 +77,7 @@ export function PointAnswer({ point, ctx }: { point: Point | undefined; ctx: Ans
           <p>
             <span className={`mr-2 rounded px-1.5 py-0.5 text-[11px] font-semibold ${STATE_CHIP[state].cls}`}>{STATE_CHIP[state].label}</span>
             <span className="font-semibold">{POINT_HOW_LABEL[saved.how]}</span>{saved.note ? `: ${saved.note}` : ""}
-            <span className="text-slate-500"> ({personName(saved.by)}, {when(saved.at)})</span>
+            <span className="text-slate-500"> ({personName(saved.by)}, {when(saved.at)}{saved.from ? `, kept from check ${saved.from}` : ""})</span>
           </p>
           {saved.decision && (
             <p className="mt-1">
@@ -298,11 +298,11 @@ export function CaseHistory({ history }: { history: HistoryEntry[] }) {
 }
 
 /** Answers given on the check this one repeats, so the trail carries on. */
-export function EarlierAnswers({ answers }: { answers: { point: Point; answer: PointResponse }[] }) {
+export function EarlierAnswers({ answers }: { answers: { point: Pick<Point, "key" | "tag" | "text">; answer: PointResponse }[] }) {
   if (answers.length === 0) return null;
   return (
     <details className="mt-3 rounded border border-slate-200 bg-white px-3 py-2 text-sm">
-      <summary className="cursor-pointer font-bold">Answers given on the last check <span className="font-normal text-slate-500">({answers.length})</span></summary>
+      <summary className="cursor-pointer font-bold">Answers given on the earlier checks <span className="font-normal text-slate-500">({answers.length})</span></summary>
       <ul className="mt-2 space-y-2 text-xs">
         {answers.map(({ point, answer }) => (
           <li key={point.key}>

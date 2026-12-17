@@ -305,7 +305,11 @@ export interface PointResponse {
   at: string;
   /** Pauline or Guy's decision on it, where it needs one. */
   decision?: { ok: boolean; note: string; by: string; at: string };
+  /** The earlier check it was given on, where a rerun kept it. */
+  from?: number;
 }
+/** An answer from an earlier check on a point this one no longer raises. */
+export interface EarlierAnswer { kind: string; tag: string; text: string; at?: string; answer: PointResponse }
 export interface NotesTransfer { notes_id: number; by: string; at: string }
 export interface SignOff { by: string; at: string; note: string; stamp: string }
 export interface HistoryEntry { at: string; by: string; what: string }
@@ -339,6 +343,8 @@ export interface AdviceCheckResult {
   sr_check?: SrCheck;
   /** The seller's answers to the points on this check, by point (from 17 Dec 2026, case.ts). */
   responses?: Record<string, PointResponse>;
+  /** Answers from the checks before this one that it no longer asks about, newest first. */
+  earlier_answers?: EarlierAnswer[];
   /** The approved notes compared with what was entered in Concert Hub. */
   transfer?: NotesTransfer;
   /** Pauline's confirmation that the case can be submitted. */

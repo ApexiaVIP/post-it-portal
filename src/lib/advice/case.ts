@@ -12,7 +12,7 @@
  */
 import {
   DISCLOSURE_STATUS_LABEL, FROM_CALL_LABEL, GAP_LABEL, HOW_DEALT, RED_LINE_KIND_LABEL, summarise,
-  type AdviceCheckResult, type GapItem, type PointHow, type PointResponse,
+  type AdviceCheckResult, type EarlierAnswer, type GapItem, type PointHow, type PointResponse,
 } from "./shared";
 import { NOTE_KEYS, NOTE_LABEL, type NoteKey, type Notes } from "@/lib/notes/shared";
 
@@ -244,9 +244,18 @@ export function readResponse(p: Point, how: unknown, note: unknown): { how: Poin
  * suitability report check, so a point already dealt with isn't raised again.
  */
 export function responsesText(r: AdviceCheckResult | null | undefined): string {
+  return answersText([...answersOn(r), ...(r?.earlier_answers ?? [])]);
+}
+
+/** The points answered on a check, with their answers. */
+function answersOn(r: AdviceCheckResult | null | undefined): EarlierAnswer[] {
   const a = r?.responses ?? {};
-  return pointsOf(r).filter((p) => a[p.key]).map((p) => {
-    const x = a[p.key];
+  return pointsOf(r).filter((p) => a[p.key]).map((p) => ({ kind: p.kind, tag: p.tag, text: p.text, ...(p.at ? { at: p.at } : {}), answer: a[p.key] }));
+}
+
+export function answersText(list: EarlierAnswer[]): string {
+  return list.map((p) => {
+    const x = p.answer;
     const d = x.decision ? (x.decision.ok ? ` [accepted by ${personName(x.decision.by)}]` : ` [sent back by ${personName(x.decision.by)}${x.decision.note ? `: ${x.decision.note}` : ""}]`) : "";
     return `- ${p.tag}. ${p.text}\n  Adviser: ${POINT_HOW_LABEL[x.how]}${x.note ? `. ${x.note}` : ""}${d}`;
   }).join("\n");
@@ -296,4 +305,149 @@ export function compareNotes(approved: Notes, entered: Notes): NoteDiff[] {
     }
     return { key, label: NOTE_LABEL[key], matches: parts.every((p) => p.kind === "same"), parts };
   });
+}
+
+// ---------------------------------------------------------------------------
+// A rerun keeps the answers (Tan, 17 Dec 2026). He answered 12 points, ran it
+// again and was asked the same things in fresh boxes, three times over,
+// because each run looked only one check back and started with every box empty.
+// ---------------------------------------------------------------------------
+
+const SMALL = new Set("the and for that with not was were are but has have had this from they their them his her she him its what which when will would could should been being into only than then there where who how any all each per out".split(" "));
+function words(s: string): Set<string> {
+  return new Set((s.toLowerCase().replace(/(\d),(?=\d)/g, "$1").match(/[a-z]{3,}|\d+(?:\.\d+)?/g) ?? []).filter((w) => !SMALL.has(w)));
+}
+/** How alike two lines are, 0 to 1. */
+function alike(a: string, b: string): number {
+  const x = words(a);
+  const y = words(b);
+  if (x.size + y.size === 0) return 0;
+  let both = 0;
+  x.forEach((w) => { if (y.has(w)) both++; });
+  return (2 * both) / (x.size + y.size);
+}
+const NEAR = 0.6;
+const figures = (s: string) => (s.replace(/(\d),(?=\d)/g, "$1").match(/\d+(?:\.\d+)?/g) ?? []).sort().join(" ");
+const times = (s = ""): string[] => s.match(/\d{2}:\d{2}:\d{2}/g) ?? [];
+
+/** What a disclosure is about, however a run names it. The order matters: the MetLife one names several. */
+const DISCLOSURE_TOPICS: [string, RegExp][] = [
+  ["compensation", /fscs|compensation|general insurance/i],
+  ["key features", /key features|\bkfd\b/i],
+  ["premium", /premium/i],
+  ["cancel", /cancel|cooling/i],
+  ["duty", /misrepresent|duty|importance of disclosure|medical disclosure/i],
+  ["replacement", /replac/i],
+  ["options", /cheaper|alternative/i],
+];
+function topicOf(text: string): string | null {
+  const name = text.split(": ")[0];
+  return DISCLOSURE_TOPICS.find(([, re]) => re.test(name))?.[0] ?? null;
+}
+const worse = (before: string, now: string) => /partly/.test(before) && !/partly/.test(now);
+
+type Asked = Pick<EarlierAnswer, "kind" | "tag" | "text" | "at">;
+/** Whether an earlier point and one on this check ask about the same thing. */
+export function samePoint(a: Asked, b: Asked): boolean {
+  if (a.kind !== b.kind) return false;
+  switch (a.kind) {
+    case "other": return true;
+    case "gap": return a.tag === b.tag;
+    case "disclosure": {
+      const t = topicOf(a.text);
+      return t ? t === topicOf(b.text) : alike(a.text, b.text) >= NEAR;
+    }
+    case "from_call":
+      return times(a.at).some((t) => times(b.at).includes(t)) ? alike(a.text, b.text) >= 0.2 : alike(a.text, b.text) >= NEAR;
+    case "not_on_sheet": return alike(a.text, b.text) >= NEAR && figures(a.text) === figures(b.text);
+    // Red lines, the fit and Guy's: only where it still asks for the same thing, not for what is left of it.
+    case "red_line": case "fit": case "guy": return alike(a.text, b.text) >= NEAR;
+    default: return false;
+  }
+}
+
+/** The earlier checks on a case, newest first. */
+export interface EarlierCheck { id: number; result: AdviceCheckResult; sheet_text: string | null }
+
+/** The recommendation as it was confirmed: the figures, the kind of cover, and how it changes over time. */
+function recommended(r: AdviceCheckResult): string {
+  return (r.part0.recommendation ?? []).map((x) => {
+    const t = `${x.product} ${x.other}`.toLowerCase();
+    const has: RegExp[] = [/index/, /decreas/, /\blevel/, /critical|\bcic\b/, /(kid|child)[^,.]*(cic|critical)/, /income protection/, /family income|\bfib\b/, /whole of life/, /waiver/, /accident|metlife/, /reviewable/];
+    return [x.policy, figures(x.sum_assured), figures(x.term), figures(x.premium), ...has.map((h) => (h.test(t) ? 1 : 0))].join("|");
+  }).join("\n");
+}
+
+/**
+ * Every answer given on the checks before this one, newest first, each point
+ * once. "Corrected on the sheet" is dropped once the sheet has been read again:
+ * the new sheet says for itself whether it was.
+ */
+export function earlierAnswers(chain: EarlierCheck[], sheet: string | null): EarlierAnswer[] {
+  const out: EarlierAnswer[] = [];
+  for (const k of chain) {
+    const given: EarlierAnswer[] = [...answersOn(k.result), ...(k.result.earlier_answers ?? [])];
+    for (const g of given) {
+      if (g.kind === "confirm") continue;
+      if (g.answer.how === "SHEET_UPDATED" && k.sheet_text !== sheet) continue;
+      if (out.some((o) => samePoint(o, g))) continue;
+      out.push({ ...g, answer: { ...g.answer, from: g.answer.from ?? k.id } });
+    }
+  }
+  return out;
+}
+
+/**
+ * Puts the earlier answers in the boxes of a new check. The seller isn't asked
+ * twice, and nothing is cleared by it: where a point needs Pauline or Guy, it
+ * still does. Their OK is kept only while the point says the same, and one
+ * that has got worse since is asked again.
+ */
+export function withEarlierAnswers(r: AdviceCheckResult, given: EarlierAnswer[], chain: EarlierCheck[]): AdviceCheckResult {
+  const responses: Record<string, PointResponse> = { ...(r.responses ?? {}) };
+  const used = new Set<EarlierAnswer>();
+  for (const p of pointsOf(r)) {
+    if (responses[p.key]) continue;
+    if (p.kind === "confirm") {
+      const k = chain.find((x) => x.result.responses?.rec);
+      if (k && k.result.responses!.rec.how === "CONFIRMED" && recommended(k.result) === recommended(r)) {
+        responses.rec = { ...k.result.responses!.rec, from: k.result.responses!.rec.from ?? k.id };
+      }
+      continue;
+    }
+    const g = given.filter((x) => !used.has(x) && samePoint(x, p)).sort((x, y) => alike(y.text, p.text) - alike(x.text, p.text))[0];
+    if (!g) continue;
+    if (p.kind === "disclosure" && worse(g.tag, p.tag)) continue;
+    used.add(g);
+    const { decision, ...answer } = g.answer;
+    const same = g.tag === p.tag && alike(g.text, p.text) >= NEAR;
+    responses[p.key] = { ...answer, ...(decision && (!decision.ok || same) ? { decision } : {}) };
+  }
+  const rest = given.filter((g) => !used.has(g));
+  return { ...r, responses, ...(rest.length ? { earlier_answers: rest } : {}) };
+}
+
+/**
+ * The premium disclosure is given once the client knows what it costs a year
+ * or over the term as well as a month: splitting it between the cover and its
+ * extras isn't part of it (Poz, 17 Dec 2026). The check was told so and went on
+ * asking, so it is taken out here.
+ */
+const SPLIT = /(break ?down|broken down|split|each additional benefit|additional benefits? separately)/i;
+export function premiumSplitOnly(d: { disclosure: string; status: string; note: string }): boolean {
+  return topicOf(d.disclosure) === "premium" && d.status === "PARTIAL" && SPLIT.test(d.note)
+    && /(annual|year|total|term)[^.]*\b(given|stated|quoted|told|covered)/i.test(d.note)
+    && !/\b(not|never|no)\b[^.]*\b(given|stated|quoted|told)\b[^.]*(metlife|policy \d|annual|year|total)/i.test(d.note);
+}
+export function withoutPremiumSplit(r: AdviceCheckResult): AdviceCheckResult {
+  const c = r.calls_review;
+  if (!c) return r;
+  return {
+    ...r,
+    calls_review: {
+      ...c,
+      disclosures: (c.disclosures ?? []).filter((d) => !premiumSplitOnly(d)),
+      missing: (c.missing ?? []).filter((m) => !(/premium/i.test(m) && SPLIT.test(m))),
+    },
+  };
 }
