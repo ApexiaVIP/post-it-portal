@@ -21,8 +21,8 @@ import {
   type AdviceCheckResult, type CallCoverage, type CallsReview, type CheckCall, type GapItem, type GapStatus,
   type PointResponse, type SrCheck, type SrElementStatus,
 } from "@/lib/advice/shared";
-import { pointsOf, pointState, type CaseProgress, type Point } from "@/lib/advice/case";
-import { CaseHistory, CaseStatus, EarlierAnswers, PointAnswer, PrintSummary, TransferPanel, type AnswerContext } from "@/components/advice-case";
+import { missingOnlyFromCalls, pointsOf, pointState, tickTogether, type CaseProgress, type Point } from "@/lib/advice/case";
+import { CaseHistory, CaseStatus, EarlierAnswers, LaterStep, PointAnswer, PrintSummary, TickTogether, TransferPanel, type AnswerContext } from "@/components/advice-case";
 import { hubFilled } from "@/lib/advice/concert-hub";
 import { ConcertHubPage } from "@/components/concert-hub-page";
 import { STATEMENT_LABEL, STATEMENT_STYLE } from "@/lib/qa/notes-check";
@@ -119,7 +119,7 @@ export default function AdviceCheckPage() {
   const [busy, setBusy] = useState(false);
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [copied, copy] = useCopy();
-  const [short, setShort] = useState(false);
+  const [full, setFull] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -131,14 +131,16 @@ export default function AdviceCheckPage() {
     }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
-  // The short print: only the summary shows while the print window is open.
+  // Printing gives the summary, however it is started. The full file is asked for, and opens every folded part for the paper.
   useEffect(() => {
-    if (!short) return;
-    const done = () => setShort(false);
+    if (!full) return;
+    const folded = Array.from(document.querySelectorAll<HTMLDetailsElement>("main details:not([open])"));
+    folded.forEach((d) => { d.open = true; });
+    const done = () => { folded.forEach((d) => { d.open = false; }); setFull(false); };
     window.addEventListener("afterprint", done);
     const t = setTimeout(() => window.print(), 50);
     return () => { clearTimeout(t); window.removeEventListener("afterprint", done); };
-  }, [short]);
+  }, [full]);
   const srRunning = data?.check.result?.sr_check?.status === "running"
     && Date.now() - new Date(data.check.result.sr_check.started_at).getTime() < 15 * 60 * 1000;
   const running = data?.check.status === "running" || data?.against_calls?.status === "running" || srRunning;
@@ -199,7 +201,7 @@ export default function AdviceCheckPage() {
   const sub = `${c.adviser_name ?? c.created_by}, fact find call ${fmtDay(c.fact_find_date)}, check ${c.id}, printed ${fmtWhen(new Date().toISOString())}`;
 
   return (
-    <main className={`mx-auto max-w-5xl px-4 py-6 ${short ? "print-short" : ""}`}>
+    <main className={`mx-auto max-w-5xl px-4 py-6 ${!full && r && data.progress ? "print-short" : ""}`}>
       {r && data.progress && <PrintSummary title={title} sub={sub} p={data.progress} r={r} />}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b-2 border-slate-900 pb-3">
         <div>
@@ -234,8 +236,8 @@ export default function AdviceCheckPage() {
               {c.fact_find_id ? "Back to the form" : "Run it again with a new sheet"}
             </Link>
           )}
-          {c.status === "done" && data.progress && <button type="button" onClick={() => setShort(true)} className="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50">Print summary</button>}
-          {c.status === "done" && <button type="button" onClick={() => window.print()} className="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50">Print everything</button>}
+          {c.status === "done" && <button type="button" onClick={() => window.print()} className="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50">Print</button>}
+          {c.status === "done" && data.progress && <button type="button" onClick={() => setFull(true)} title="Every section, opened out: for the file" className="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50">Print the full file</button>}
           {c.status !== "running" && <button type="button" onClick={remove} className="rounded border border-red-300 px-3 py-1.5 text-red-700 hover:bg-red-50">Delete</button>}
         </div>
       </div>
@@ -321,12 +323,13 @@ export default function AdviceCheckPage() {
             )}
           </div>
 
-          <CallsPanel calls={usedCalls} review={r.calls_review} answer={answer} />
+          <CallsPanel calls={usedCalls} review={r.calls_review} missing={missingOnlyFromCalls(r)} answer={answer} />
 
           {(r.from_call ?? []).length > 0 && (
             <div className="mt-4 rounded border border-amber-300 bg-white p-3 text-sm">
               <p className="font-bold">From the call: put these on your sheet</p>
               <p className="text-xs text-slate-600">The call covers these, so they aren&apos;t questions for the client. Add or correct each one on the paper sheet so it matches the call, then say so here: there&apos;s no need to run the check again. Listen again if one doesn&apos;t sound right: the transcript is machine made.</p>
+              <TickTogether points={tickTogether(r)} ctx={ctx} />
               <ol className="mt-2 space-y-1.5">
                 {(r.from_call ?? []).map((x, i) => (
                   <li key={i} className="flex gap-2 rounded border border-slate-200 px-3 py-1.5">
@@ -365,20 +368,20 @@ export default function AdviceCheckPage() {
           <EarlierAnswers answers={r.earlier_answers ? r.earlier_answers.map((x, i) => ({ point: { key: `earlier-${i}`, tag: x.tag, text: x.text }, answer: x.answer })) : data.previous?.answers ?? []} />
 
           {hubFilled(r.hub) && (
-            <Section title="Concert Hub" note={`Work down this with Concert Hub open: it's in the order of the screens. Check every choice and note against what was said on the call. Where something is marked in amber, don't choose for yourself: put it right first. If you've corrected something above, correct it here as well.`}>
+            <LaterStep ready={before || !!step("advice")?.done} title="Concert Hub"><Section title="Concert Hub" note={`Work down this with Concert Hub open: it's in the order of the screens. Check every choice and note against what was said on the call. Where something is marked in amber, don't choose for yourself: put it right first. If you've corrected something above, correct it here as well.`}>
               <ConcertHubPage hub={r.hub} copied={copied} copy={copy} />
-            </Section>
+            </Section></LaterStep>
           )}
 
           {!before && data.progress && (
             <div id="transfer" className="scroll-mt-4">
-              <Section title="Notes entered in Concert Hub" note="Once the notes have passed and you've entered them, copy each one back out of Concert Hub and paste it here. The portal compares them word for word with the notes that passed, so nothing changes on the way in. What you paste isn't kept.">
+              <LaterStep ready={!!step("advice")?.done} title="Notes entered in Concert Hub"><Section title="Notes entered in Concert Hub" note="Once the notes have passed and you've entered them, copy each one back out of Concert Hub and paste it here. The portal compares them word for word with the notes that passed, so nothing changes on the way in. What you paste isn't kept.">
                 <TransferPanel checkId={c.id} ready={!!step("notes")?.done} matched={!!step("transfer")?.done} notesCheckId={data.notes_check_id} locked={!!data.next_id} onSaved={load} />
-              </Section>
+              </Section></LaterStep>
             </div>
           )}
 
-          {!before && <div id="report"><SrPanel id={c.id} sr={r.sr_check} openLines={step("advice")?.done ? 0 : r.red_lines.filter((_, i) => !responses[`red-${i + 1}`]).length} onChange={load} /></div>}
+          {!before && <div id="report"><LaterStep ready={!!step("advice")?.done || !!r.sr_check} title="Suitability report check"><SrPanel id={c.id} sr={r.sr_check} openLines={step("advice")?.done ? 0 : r.red_lines.filter((_, i) => !responses[`red-${i + 1}`]).length} onChange={load} /></LaterStep></div>}
 
           {data.against_calls && <AgainstCalls run={data.against_calls} r={r} />}
 
@@ -541,7 +544,7 @@ const COVERAGE_STYLE: Record<CallCoverage, string> = {
 };
 
 /** What the calls held (Pauline, 9 Dec 2026), so everyone sees what the outcome was based on. */
-function CallsPanel({ calls, review, answer }: { calls: CheckCall[]; review?: CallsReview; answer: (key: string) => React.ReactNode }) {
+function CallsPanel({ calls, review, missing, answer }: { calls: CheckCall[]; review?: CallsReview; missing: string[]; answer: (key: string) => React.ReactNode }) {
   if (calls.length === 0) {
     return (
       <div className="mt-4 rounded border border-slate-200 bg-white p-3 text-sm">
@@ -560,10 +563,10 @@ function CallsPanel({ calls, review, answer }: { calls: CheckCall[]; review?: Ca
             <span>Fact find conversation: <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${COVERAGE_STYLE[review.fact_find]}`}>{CALL_COVERAGE_LABEL[review.fact_find]}</span></span>
             <span>Advice and recommendation: <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${COVERAGE_STYLE[review.advice]}`}>{CALL_COVERAGE_LABEL[review.advice]}</span></span>
           </p>
-          {review.missing.length > 0 && (
+          {missing.length > 0 && (
             <>
-              <p className="mt-2 font-semibold">What seems to be missing from the calls</p>
-              <ul className="list-disc space-y-0.5 pl-6">{review.missing.map((m, i) => <li key={i}>{m}</li>)}</ul>
+              <p className="mt-2 font-semibold">Also not found on the calls</p>
+              <ul className="list-disc space-y-0.5 pl-6">{missing.map((m, i) => <li key={i}>{m}</li>)}</ul>
             </>
           )}
           <p className="mt-2 font-semibold">Mandatory disclosures</p>

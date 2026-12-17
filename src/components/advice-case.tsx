@@ -115,6 +115,10 @@ export function PointAnswer({ point, ctx }: { point: Point | undefined; ctx: Ans
             <option value="">{point.kind === "confirm" ? "Is this exactly what you recommended?" : point.kind === "other" ? "Choose, then say what…" : point.optional ? "Answer it (optional)…" : "How did you deal with it?"}</option>
             {HOW_FOR[point.kind].map((h) => <option key={h} value={h}>{POINT_HOW_LABEL[h]}</option>)}
           </select>
+          {point.kind === "from_call" && !saved && !how && (
+            <button type="button" onClick={() => post({ how: "SHEET_UPDATED", note: "" })} disabled={busy}
+              className="rounded border border-teal-700 px-3 py-1.5 font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-40">{busy ? "Saving…" : "It's on my sheet now"}</button>
+          )}
           {how && (
             <>
               <textarea rows={2} maxLength={2000} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} aria-label="Your note"
@@ -130,6 +134,40 @@ export function PointAnswer({ point, ctx }: { point: Point | undefined; ctx: Ans
       {!saved && <p className="print-only text-xs">Not answered yet.</p>}
       {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
     </div>
+  );
+}
+
+/** Ticks off the points from the call together, once they are all on the paper sheet. */
+export function TickTogether({ points, ctx }: { points: Point[]; ctx: AnswerContext }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (ctx.locked || points.length < 2) return null;
+  const numbers = points.map((p) => p.key.slice(5)).join(", ");
+  async function tick() {
+    setBusy(true); setError(null);
+    const fail = await send(`/api/advice-check/${ctx.checkId}/points`, { all_from_call: points.map((p) => p.key) });
+    if (!fail) await ctx.onSaved();
+    setBusy(false); setError(fail);
+  }
+  return (
+    <div className="no-print mt-2 flex flex-wrap items-center gap-2 rounded bg-slate-50 px-3 py-2 text-sm">
+      <button type="button" onClick={tick} disabled={busy} className="rounded bg-teal-700 px-3 py-1.5 font-semibold text-white hover:bg-teal-800 disabled:opacity-40">
+        {busy ? "Saving…" : `I've added these ${points.length} to my sheet: ${numbers}`}
+      </button>
+      <span className="min-w-[14rem] flex-1 text-xs text-slate-600">Ticks them off together, with your name and the time. Corrections, and anything that goes on the application, are ticked one at a time.</span>
+      {error && <span className="w-full text-xs text-red-700">{error}</span>}
+    </div>
+  );
+}
+
+/** A later step of the case, folded until the points above it are answered. */
+export function LaterStep({ ready, title, children }: { ready: boolean; title: string; children: React.ReactNode }) {
+  if (ready) return <>{children}</>;
+  return (
+    <details className="mt-6 rounded border border-slate-200 bg-white px-3 py-2 text-sm">
+      <summary className="cursor-pointer font-bold">{title} <span className="font-normal text-slate-500">(next, once the points above are answered)</span></summary>
+      {children}
+    </details>
   );
 }
 
@@ -321,6 +359,21 @@ export function EarlierAnswers({ answers }: { answers: { point: Pick<Point, "key
 export function PrintSummary({ title, sub, p, r }: { title: string; sub: string; p: CaseProgress; r: AdviceCheckResult }) {
   const answers = r.responses ?? {};
   const points = pointsOf(r).filter((x) => !x.optional || answers[x.key]);
+  const todo = points.filter((x) => ["open", "sent_back"].includes(pointState(x, answers[x.key])));
+  const answered = points.filter((x) => !todo.includes(x));
+  const list = (some: Point[]) => (
+    <ol className="list-decimal pl-7">
+      {some.map((x) => {
+        const a = answers[x.key];
+        return (
+          <li key={x.key} className="break-inside-avoid">
+            {x.tag}: {x.text}
+            {a && <>{" "}<b>{`${POINT_HOW_LABEL[a.how]}${a.note ? `: ${a.note}` : ""} (${personName(a.by)})${a.decision ? `. ${a.decision.ok ? "Accepted" : "Sent back"} by ${personName(a.decision.by)}${a.decision.note ? `: ${a.decision.note}` : ""}` : x.needsOk ? ". Not accepted yet" : ""}`}</b></>}
+          </li>
+        );
+      })}
+    </ol>
+  );
   return (
     <section className="print-summary text-[11px] leading-snug">
       <h1 className="text-lg font-bold">{title}</h1>
@@ -329,18 +382,8 @@ export function PrintSummary({ title, sub, p, r }: { title: string; sub: string;
       <ul className="mt-1">{p.steps.map((s) => <li key={s.key}><b>{s.done ? "Done" : "TO DO"}</b> {s.title}. {s.detail}</li>)}</ul>
       <h2 className="mt-2 font-bold">Recommended</h2>
       <ul>{r.part0.recommendation.map((x, i) => <li key={i}>{[x.policy, x.lives, x.product, x.sum_assured, x.term, x.premium, x.other].filter(Boolean).join(", ")}</li>)}</ul>
-      <h2 className="mt-2 font-bold">Points and answers</h2>
-      <ol className="list-decimal pl-4">
-        {points.map((x) => {
-          const a = answers[x.key];
-          return (
-            <li key={x.key} className="break-inside-avoid">
-              {x.tag}: {x.text}{" "}
-              <b>{a ? `${POINT_HOW_LABEL[a.how]}${a.note ? `: ${a.note}` : ""} (${personName(a.by)})${a.decision ? `. ${a.decision.ok ? "Accepted" : "Sent back"} by ${personName(a.decision.by)}` : x.needsOk ? ". Not accepted yet" : ""}` : "NOT ANSWERED"}</b>
-            </li>
-          );
-        })}
-      </ol>
+      {todo.length > 0 && <><h2 className="mt-2 font-bold">Still to answer ({todo.length})</h2>{list(todo)}</>}
+      {answered.length > 0 && <><h2 className="mt-2 font-bold">Answered ({answered.length})</h2>{list(answered)}</>}
     </section>
   );
 }

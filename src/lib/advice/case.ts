@@ -451,3 +451,48 @@ export function withoutPremiumSplit(r: AdviceCheckResult): AdviceCheckResult {
     },
   };
 }
+
+/** What an insurer asks about on the application. The check often leaves these without the health tag, so the words are read too. */
+const ON_THE_APPLICATION = /\b(smok\w*|vap(e|es|ed|ing)|cigar\w*|tobacco|nicotine|height|weigh\w*|bmi|feet|foot|stone|alcohol\w*|drink\w*|units? (a|per) week|wine|beer|pints?|glass(es)?|bottles?|hazard\w*|pursuits?|pastimes?|hobb\w+|motorbik\w*|motorcycl\w*|horse\w*|equestrian|div(e|es|ing)|climb\w*|fly(ing)?|travel\w*|abroad|health\w*|medic\w*|illness\w*|conditions?|diagnos\w*|symptoms?|doctor|gp|hospital\w*|surgery|operation|treatment|prescri\w*|tablets?|cancer|heart|stroke|diabet\w*|blood pressure|cholesterol|asthma|anxiety|depress\w*|stress|back pain|pregnan\w*|family history|dob|date of birth|born|occupation|job title|manual work)\b/i;
+
+/**
+ * The points from the call a seller can tick off together once they are on the
+ * sheet (Poz, 17 Dec 2026: the time a case takes). Only things to add: where
+ * the sheet was wrong, each one is put right by itself. Vulnerability, and
+ * anything the insurer asks about (health, smoking, height and weight, drink,
+ * pursuits, job, date of birth), is answered by itself too.
+ */
+export function tickTogether(r: AdviceCheckResult | null | undefined): Point[] {
+  const a = r?.responses ?? {};
+  return pointsOf(r).filter((p) => {
+    if (p.kind !== "from_call" || a[p.key]) return false;
+    const x = (r!.from_call ?? [])[Number(p.key.slice(5)) - 1];
+    if (!x || x.kind !== "ADD" || x.items.some((y) => y === "health" || y === "vulnerability")) return false;
+    // "If I was ill", as the reason they want cover, isn't an answer on the application.
+    const reasons = x.items.length === 1 && ["need_in_words", "needs_priorities", "existing_cover"].includes(x.items[0]);
+    return reasons || !ON_THE_APPLICATION.test(x.what);
+  });
+}
+
+/** What a line on the missing list is about. Whether a premium can be afforded isn't whether it was told. */
+const missingTopic = (m: string): string | null => {
+  const t = topicOf(m);
+  return t === "premium" && (/afford|budget|retire/i.test(m) || !/annual|year|total|term/i.test(m)) ? null : t;
+};
+
+/**
+ * What seems to be missing from the calls, without what the page already asks
+ * for in full view: a disclosure or a red line. One that only matches a smaller
+ * gap stays, since those are folded away.
+ */
+export function missingOnlyFromCalls(r: AdviceCheckResult): string[] {
+  const disclosures = r.calls_review?.disclosures ?? [];
+  const redLines = r.red_lines ?? [];
+  return (r.calls_review?.missing ?? []).filter((m) => {
+    if (/premium/i.test(m) && SPLIT.test(m)) return false;
+    const about = missingTopic(m);
+    if (about === "replacement") return !redLines.some((x) => x.items.includes("replacement") || /replac/i.test(x.action));
+    if (about && disclosures.some((d) => topicOf(d.disclosure) === about)) return false;
+    return ![...disclosures.map((d) => `${d.disclosure} ${d.note}`), ...redLines.map((x) => x.action)].some((t) => alike(m, t) >= NEAR);
+  });
+}

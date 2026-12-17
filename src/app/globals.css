@@ -59,7 +59,7 @@
 /* By default .print-only is hidden on screen. */
 .print-only { display: none; }
 
-/* The advice check's one page summary: only on paper, and only for "Print summary". */
+/* The advice check's summary: what prints unless the full file is asked for. */
 .print-summary { display: none; }
 @media print {
   .print-short > * { display: none !important; }

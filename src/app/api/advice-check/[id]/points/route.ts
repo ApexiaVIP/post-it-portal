@@ -3,6 +3,7 @@
  *   { key, how, note }                 -> the seller's answer to one point, saved at once
  *   { key, clear: true }               -> take an answer back
  *   { key, decision: "accept" | "send_back", note } -> Pauline or Guy's decision on an answer
+ *   { all_from_call: [keys] }      -> these points from the call are all on the sheet now, in one go
  *
  * Nothing is run again. Answers sit on the check's result, one update each so
  * two saved together don't overwrite one another, and every change is added
@@ -11,7 +12,7 @@
 import { NextResponse } from "next/server";
 import { sql } from "@vercel/postgres";
 import { requireAdviceCheck, getCheck, canSee, notCurrent } from "@/lib/advice/db";
-import { POINT_HOW_LABEL, pointsOf, readResponse } from "@/lib/advice/case";
+import { POINT_HOW_LABEL, pointsOf, readResponse, tickTogether } from "@/lib/advice/case";
 import type { HistoryEntry, PointResponse } from "@/lib/advice/shared";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,23 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   if (why) return NextResponse.json({ error: why }, { status: 409 });
 
   const b = await req.json().catch(() => ({})) as Record<string, unknown>;
+  if (Array.isArray(b.all_from_call)) {
+    // Only the ones they were looking at, and only those still without an answer.
+    const keys = b.all_from_call;
+    const points = tickTogether(c.result).filter((x) => keys.includes(x.key));
+    if (points.length === 0) return NextResponse.json({ error: "Those are already answered. Refresh the page." }, { status: 409 });
+    const at = new Date().toISOString();
+    const given = Object.fromEntries(points.map((x) => [x.key, { how: "SHEET_UPDATED", note: "", by: u.username, at } satisfies PointResponse]));
+    const entry = JSON.stringify([{ at, by: u.username, what: `${POINT_HOW_LABEL.SHEET_UPDATED}: ${points.length} point${points.length === 1 ? "" : "s"} from the call, ticked together` } satisfies HistoryEntry]);
+    // An answer saved meanwhile wins over the tick.
+    await sql`
+      UPDATE advice_checks
+         SET result = jsonb_set(
+               jsonb_set(result, '{responses}', ${JSON.stringify(given)}::jsonb || COALESCE(result->'responses', '{}'::jsonb), true),
+               '{history}', COALESCE(result->'history', '[]'::jsonb) || ${entry}::jsonb, true)
+       WHERE id = ${c.id}`;
+    return NextResponse.json({ ok: true, ticked: points.length });
+  }
   const p = pointsOf(c.result).find((x) => x.key === b.key);
   if (!p) return NextResponse.json({ error: "That point isn't on this check any more. Refresh the page." }, { status: 404 });
   const now = new Date().toISOString();
