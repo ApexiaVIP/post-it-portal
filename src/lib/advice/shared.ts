@@ -38,11 +38,13 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
 
 export const FITS = ["FITS", "DOES_NOT_FIT", "CANNOT_TELL"] as const;
 export type Fit = (typeof FITS)[number];
+export const FIT_ABOUT = ["ADVICE", "RECORD", "NONE"] as const;
+export type FitAbout = (typeof FIT_ABOUT)[number];
 
 /** The gap check items, in the order of Guy's instructions. */
 export const GAP_ITEMS = [
   "joint_fact_find", "dependants", "income_outgoings", "employment_benefits", "retirement", "survivor",
-  "assets", "existing_cover", "need_in_words", "needs_priorities", "budget", "sum_assured", "term",
+  "assets", "existing_cover", "replacement", "need_in_words", "needs_priorities", "budget", "sum_assured", "term",
   "lifelong_need", "trust", "cheaper_options", "declined", "vulnerability", "health",
 ] as const;
 export type GapItem = (typeof GAP_ITEMS)[number];
@@ -55,6 +57,7 @@ export const GAP_LABEL: Record<GapItem, string> = {
   survivor: "The survivor's position on each death",
   assets: "Savings, investments, property value, other assets, liabilities and emergency fund",
   existing_cover: "Existing cover: what is kept, what is replaced and why",
+  replacement: "Replacing cover: what is gained, what is given up, and the old cover kept until the new is in force",
   need_in_words: "What the money is for, who relies on it and until when, in the client's words",
   needs_priorities: "Needs and priorities, short-term needs first",
   budget: "Budget: the figure, how it was set, agreement if the premium is above it",
@@ -76,9 +79,11 @@ export const GAP_LABEL: Record<GapItem, string> = {
  * they can't be left off. The lifelong need came off on 5 Dec 2026: Guy's
  * summary allows a term plan as a step towards it. The trust outcome went on
  * on 9 Dec 2026 (Pauline): missing only after the advice call, as before it
- * the trust is for the advice call.
+ * the trust is for the advice call. Replacing cover went on on 17 Dec 2026:
+ * it used to come out as "doesn't fit", with no red line for the seller to
+ * answer (Tan's first live case).
  */
-export const ALWAYS_RED: readonly GapItem[] = ["need_in_words", "dependants", "sum_assured", "term", "trust"];
+export const ALWAYS_RED: readonly GapItem[] = ["need_in_words", "dependants", "sum_assured", "term", "trust", "replacement"];
 export const RED_LINE_KINDS = ["ASK_CLIENT", "FIX_SHEET", "SPEAK_TO_GUY"] as const;
 export type RedLineKind = (typeof RED_LINE_KINDS)[number];
 export const RED_LINE_KIND_LABEL: Record<RedLineKind, string> = {
@@ -112,6 +117,7 @@ export const CALL_COVERAGE_LABEL: Record<CallCoverage, string> = {
   NOT_ON_THE_CALLS: "Not on the calls",
   NOT_YET: "Not yet (before the advice call)",
 };
+export const DISCLOSURE_STATUS_LABEL = { MISSING: "Missing", PARTIAL: "Partly given", WRONG: "Given wrongly" } as const;
 export interface CallsReview {
   fact_find: CallCoverage;
   advice: CallCoverage;
@@ -223,8 +229,8 @@ export interface RedLine {
   kind: RedLineKind;
   items: GapItem[];
   uncovered?: boolean;
-  /** Added by the portal rather than the check: always red when missing, or a need left uncovered. */
-  rule?: "always_red" | "uncovered";
+  /** Added by the portal rather than the check: always red when missing, a need left uncovered, or only the record is short. */
+  rule?: "always_red" | "uncovered" | "record";
   /** On a repeat: the earlier red line this carries on (from 1), or 0 if it is new. */
   earlier?: number;
   /** On a repeat, for a new red line: the change since that raised it. */
@@ -285,6 +291,25 @@ export interface RedLineRecord {
   why: string;
 }
 
+/**
+ * The seller's answer to one point on a finished check (Poz, 17 Dec 2026):
+ * saved as it is typed, without running the check again. The first six are
+ * how a red line is dealt with; the other two are for what the check read.
+ */
+export const POINT_HOW = [...HOW_DEALT, "LEFT_OUT", "CONFIRMED"] as const;
+export type PointHow = (typeof POINT_HOW)[number];
+export interface PointResponse {
+  how: PointHow;
+  note: string;
+  by: string;
+  at: string;
+  /** Pauline or Guy's decision on it, where it needs one. */
+  decision?: { ok: boolean; note: string; by: string; at: string };
+}
+export interface NotesTransfer { notes_id: number; by: string; at: string }
+export interface SignOff { by: string; at: string; note: string; stamp: string }
+export interface HistoryEntry { at: string; by: string; what: string }
+
 export interface AdviceCheckResult {
   stage?: Stage;
   part0: {
@@ -293,7 +318,8 @@ export interface AdviceCheckResult {
     summary: string;
     speak_to_guy: boolean;
     recommendation: { policy: string; lives: string; product: string; sum_assured: string; term: string; premium: string; other: string }[];
-    fit: { result: Fit; explanation: string };
+    /** about: is it the advice itself, or only something not recorded or explained (from 17 Dec 2026). */
+    fit: { result: Fit; explanation: string; about?: FitAbout };
   };
   gaps: { item: GapItem; status: GapStatus; detail: string; source: string }[];
   red_lines: RedLine[];
@@ -311,6 +337,14 @@ export interface AdviceCheckResult {
   calls_review?: CallsReview;
   /** The last suitability report check on this case (from 9 Dec 2026). */
   sr_check?: SrCheck;
+  /** The seller's answers to the points on this check, by point (from 17 Dec 2026, case.ts). */
+  responses?: Record<string, PointResponse>;
+  /** The approved notes compared with what was entered in Concert Hub. */
+  transfer?: NotesTransfer;
+  /** Pauline's confirmation that the case can be submitted. */
+  signoff?: SignOff;
+  /** Every answer, decision and confirmation, oldest first. */
+  history?: HistoryEntry[];
   documents_differ: string[];
   justification: { key: JustificationKey; text: string; cites: string }[];
   /** Part 3, after the advice call. */
@@ -373,50 +407,6 @@ export function summarise(r: AdviceCheckResult | null | undefined): CheckSummary
     : readiness === "confirm" ? `Confirm ${notOnSheet} point${notOnSheet === 1 ? "" : "s"}`
     : r.stage === "before_advice" ? "Ready for the advice call" : "Ready";
   return { readiness, redLines, smaller, onPage, missing, declined, notOnSheet, fromCall, label };
-}
-
-/** The score Concert Hub notes need before they go in (Jimmy and Poz, 11 and 16 Dec 2026). */
-export const NOTES_PASS = 80;
-/** The latest finished notes check on a case. */
-export interface NotesScore { id: number; score: number | null }
-export interface CaseStep { key: "advice" | "notes" | "report"; title: string; done: boolean; detail: string }
-export interface CaseProgress { complete: boolean; left: number; steps: CaseStep[] }
-
-/**
- * Whether a case is ready for Pauline (Poz, 16 Dec 2026: sellers were handing
- * over printed checks with points still open). It is incomplete until the
- * advice check has no red lines, the Concert Hub notes score 80 or more, and
- * the suitability report has been checked with nothing left to fix. It reads
- * what the checks saved and nobody can tick it by hand. Running the advice
- * check again means checking the report again, as the case has changed.
- */
-export function caseProgress(r: AdviceCheckResult | null | undefined, notes: NotesScore | null): CaseProgress | null {
-  const sum = summarise(r);
-  if (!r || !sum) return null;
-  const before = r.stage === "before_advice";
-  const open = ["doesnt_fit", "speak_to_guy", "no_recommendation", "unclear", "red_lines"].includes(sum.readiness);
-  const sr = r.sr_check;
-  const fixes = sr?.output?.fix_before_issue.length ?? 0;
-  const srDone = !before && sr?.status === "done" && sr.output?.verdict === "READY_TO_ISSUE" && fixes === 0;
-  const passed = notes?.score != null && notes.score >= NOTES_PASS;
-  const steps: CaseStep[] = [
-    {
-      key: "advice", title: "Advice check: no red lines", done: !open && !before,
-      detail: open ? sum.label : before ? "Run it again after the advice call" : "No red lines",
-    },
-    {
-      key: "notes", title: `Concert Hub notes: ${NOTES_PASS} or more`, done: passed,
-      detail: notes?.score == null ? "Not checked yet" : `Scored ${notes.score}${passed ? "" : ": improve them and check again"}`,
-    },
-    {
-      key: "report", title: "Suitability report: nothing left to fix", done: srDone,
-      detail: srDone ? "Checked, ready to issue"
-        : sr?.status === "done" ? `${fixes || "Some"} point${fixes === 1 ? "" : "s"} to fix, then check it again`
-        : sr?.status === "running" ? "Being checked" : "Not checked yet",
-    },
-  ];
-  const left = steps.filter((s) => !s.done).length;
-  return { complete: left === 0, left, steps };
 }
 
 export const READINESS_STYLE: Record<Readiness, string> = {

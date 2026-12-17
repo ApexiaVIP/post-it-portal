@@ -27,8 +27,9 @@ import {
   GAP_ITEMS, GAP_LABEL, ALWAYS_RED, stageOf, SCENARIO_ROWS, SCENARIO_LABEL, JUSTIFICATION_KEYS, JUSTIFICATION_HEADING,
   type AdviceCheckResult, type CheckCall, type RedLine,
 } from "./shared";
-import { carryForward, readAnswers, readNotes, reconcileRedLines, repeatText, withoutExtras, type RepeatExtras } from "./repeat";
-import { GUIDANCE_NOTE, GUY_SUMMARY_TITLE, RULES_VERSION } from "./guidance";
+import { carryForward, readAnswers, readNotes, reconcileRedLines, repeatText, withAccepted, withoutExtras, type RepeatExtras } from "./repeat";
+import { redLineAnswers } from "./case";
+import { GUIDANCE_NOTE, GUY_SUMMARY_TITLE, LIVE_CASE_NOTE, RULES_VERSION } from "./guidance";
 import {
   EMPTY_HUB, hubFilled, HUB_DROPDOWNS, HUB_NEEDS, HUB_NEED_LABEL, PROVIDER_REASONS, PROVIDER_REASON_LABEL,
   REPLACE_LOSSES, REPLACE_LOSS_LABEL, REPLACE_REASONS, REPLACE_REASON_LABEL, settleHub, theyNotOne, uncoveredRedLine, type HubDropdown,
@@ -124,11 +125,13 @@ const READ_SYSTEM = `You read photos and scans of TopQuote's Fact Find data capt
 function readTask(factFindDate: string): string {
   return `Write out everything the adviser filled in on these pages, in the order of the sheet, section by section, each answer with the question or field it answers:
 - Give answers as written, keeping the client's own words in quotation marks where the adviser wrote them that way. Copy figures exactly, with £ signs and frequencies as written.
+- The sheet prints every option in pale text (Indexed, Decreasing, Level, YES, No, Y, N): a printed option is not a chosen one. Only a pen mark chooses it. An option scribbled over or crossed out is not chosen.
 - Show a ticked or circled option as the option chosen (for example "Smoker: No"). Where a tick box that matters is left empty, say so (for example "Client told the recommendation may be affected: not ticked").
-- Count a box as ticked, or an option as circled, only where the mark is clearly inside that box or around that option. Where neither Yes nor No is marked, write "(blank)": never work out an answer from the rest of the sheet or the product sold. Where a mark sits between two options, across both, or beside a box rather than in it, give your best reading followed by [unclear].
-- The policy pages (Policy 1, Policy 2, Policy 3) are the adviser's recommendation, so take most care there. Write out each policy separately and, within it, Life 1 (the left column) and Life 2 (the right column) separately: the type chosen, indexed, decreasing or level, the term, sum assured, premium and extras, then the reasons and whether premiums are guaranteed or reviewable. Keep each figure with its own policy and life, and include anything written beside a box, such as trust, joint or single life. For a policy left empty write its name and "(blank)". If a policy page isn't among the uploads, write its name and "(page not uploaded)".
+- Count a box as ticked, or an option as circled, only where the mark is clearly inside that box or around that option. Where neither Yes nor No is marked, write "(blank)": never work out an answer from the rest of the sheet or the product sold. Where a mark sits between two options, across both, or beside a box rather than in it, don't choose: write "not clear" with the options it could be, followed by [unclear]. Read each page on its own: never use what is marked on one page (for example indexation on page 6) to fill in another.
+- The policy pages (Policy 1, Policy 2, Policy 3) are the adviser's recommendation, so take most care there. Write out each policy separately and, within it, Life 1 (the left column) and Life 2 (the right column) separately: the type chosen, which one of Indexed, Decreasing and Level is circled (write "Indexed, Decreasing or Level: not marked" where none is), the term, sum assured, premium and extras, then the reasons and whether premiums are guaranteed or reviewable. Keep each figure with its own policy and life, and include anything written beside a box, such as trust, joint or single life. For a policy left empty write its name and "(blank)". If a policy page isn't among the uploads, write its name and "(page not uploaded)".
 - Write "(blank)" for a field or section left empty. Leave out the sheet's printed guidance: only the fields and what was written in them.
 - Leave these out and write [left out] in their place: surnames, full dates of birth (give the age instead where it is written or can be worked out from the date of the call), addresses and postcodes, phone numbers, email addresses, policy or plan numbers, and bank or card details. First names and ages stay.
+- Copy "Kid", "Child" or "Children's" in front of CIC exactly: it is different cover from the client's own.
 - Where handwriting can't be read with confidence, write your best reading followed by [unclear] and list it under unclear. Never guess a figure: write [unreadable] instead.
 - Under unclear, list only what could change the advice: figures, ticks and answers the adviser would have to confirm. Leave out names, dates of birth, contact and marketing choices, anything you left out above, crossings out and notes in the margin that don't bear on the advice. One short line each, saying the page, the field and your best reading.
 - If a page isn't part of the Fact Find sheet, say what it is in one line and don't copy it.
@@ -251,6 +254,8 @@ Don't draft any part in text: everything goes in record_advice_check. Before you
 function settle(c: CheckRow, raw: AdviceCheckResult, sheet: string): AdviceCheckResult {
   const r = plain(raw);
   const stage = stageOf(c);
+  // Something not written down isn't advice that doesn't fit (Poz, 17 Dec 2026): it is a point for the seller to answer.
+  const recordOnly = r.part0.fit.result === "DOES_NOT_FIT" && r.part0.fit.about === "RECORD";
   const hub = stage === "before_advice" ? EMPTY_HUB : settleHub(r.hub, `${sheet}\n${c.recommendation}`);
   const uncovered = uncoveredRedLine(hub);
   // A red line about gap check items that turn out to be recorded isn't one, nor is the
@@ -260,12 +265,15 @@ function settle(c: CheckRow, raw: AdviceCheckResult, sheet: string): AdviceCheck
     && (x.kind === "SPEAK_TO_GUY" || x.items.length === 0 || x.items.some((i) => gap.get(i) === "MISSING" && i !== "health")));
   const covered = new Set(lines.flatMap((x) => x.items));
   const left = r.gaps.filter((g) => g.status === "MISSING" && ALWAYS_RED.includes(g.item) && !covered.has(g.item));
+  const nothingElse = lines.length + left.length === 0 && !uncovered;
   return {
     ...r,
+    ...(recordOnly ? { part0: { ...r.part0, fit: { ...r.part0.fit, result: "CANNOT_TELL" as const } } } : {}),
     stage,
     hub,
     red_lines: [
       ...lines,
+      ...(recordOnly && nothingElse ? [{ action: r.part0.fit.explanation, kind: "FIX_SHEET", items: [], rule: "record" } satisfies RedLine] : []),
       ...left.map((g): RedLine => ({ action: g.detail, kind: "ASK_CLIENT", items: [g.item], rule: "always_red" })),
       ...(uncovered ? [{
         action: uncovered, kind: "FIX_SHEET", items: gap.get("needs_priorities") === "MISSING" ? ["needs_priorities"] : [], rule: "uncovered",
@@ -319,7 +327,7 @@ export async function runAdviceCheck(id: number): Promise<void> {
     const olderRules = !!prev && prev.result.rules !== RULES_VERSION;
     const repeat = prev ? repeatText(prev.id, prev.result, prev.sheet_text, sheet, { stageChanged, newCalls, olderRules }) : "";
 
-    const system = `${standards.instructions.trim()}\n\n${GUIDANCE_NOTE}\n\n${PORTAL_NOTE}\n\nTHE REFERENCE DOCUMENTS\n\n${standards.text}`;
+    const system = `${standards.instructions.trim()}\n\n${GUIDANCE_NOTE}\n\n${PORTAL_NOTE}\n\n${LIVE_CASE_NOTE}\n\nTHE REFERENCE DOCUMENTS\n\n${standards.text}`;
     const { data, usage } = await runCheck(
       client, uk.model, system, calls.length ? buildTranscriptText(calls) : "", caseText(c, sheet, calls.length > 0, repeat),
       prev ? RepeatCheckOutput : AdviceCheckOutput, undefined,
@@ -328,11 +336,14 @@ export async function runAdviceCheck(id: number): Promise<void> {
     await addUsage(id, "check", usage);
     let result: AdviceCheckResult;
     if (prev) {
-      const out = data as AdviceCheckResult & RepeatExtras;
+      const out = withAccepted(data as AdviceCheckResult & RepeatExtras, prev.result);
+      // Answers typed on the rerun page, then those saved on the earlier check itself.
+      const answers = readAnswers(sheet, prev.id);
+      for (const a of redLineAnswers(prev.result)) if (!answers.some((x) => x.n === a.n)) answers.push(a);
       const carry = carryForward(prev.result, out, { stageChanged, olderRules });
       result = reconcileRedLines(prev.id, prev.result, settle(c, withoutExtras(carry.result), sheet), out.earlier ?? [], {
         stageChanged, newCalls, reopened: carry.reopened, carried: carry.carried, fitKept: carry.fitKept,
-        answers: readAnswers(sheet, prev.id), notes: readNotes(sheet, prev.id),
+        answers, notes: readNotes(sheet, prev.id),
       });
     } else {
       result = settle(c, data, sheet);

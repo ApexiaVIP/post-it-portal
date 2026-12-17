@@ -6,7 +6,8 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { READINESS_STYLE, type CaseProgress, type CheckSummary } from "@/lib/advice/shared";
+import { READINESS_STYLE, type CheckSummary } from "@/lib/advice/shared";
+import { CASE_STATE_CHIP, CASE_STATE_SHORT, type CaseProgress } from "@/lib/advice/case";
 
 interface Row {
   id: number;
@@ -190,8 +191,8 @@ export default function AdviceCheckListPage() {
                   <td className="px-3 py-2">
                     {c.progress && (
                       <span title={c.progress.steps.map((s) => `${s.title}. ${s.detail}`).join("\n")}
-                        className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold ${c.progress.complete ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>
-                        {c.progress.complete ? "Complete" : `Incomplete, ${c.progress.left} to do`}
+                        className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold ${CASE_STATE_CHIP[c.progress.state]}`}>
+                        {CASE_STATE_SHORT[c.progress.state]}{c.progress.state === "INCOMPLETE" ? `, ${c.progress.left} to do` : ""}
                       </span>
                     )}
                   </td>

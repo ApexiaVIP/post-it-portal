@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import {
-  SCENARIO_ROWS, VERDICTS, FITS, GAP_ITEMS, GAP_STATUS, RED_LINE_KINDS, JUSTIFICATION_KEYS, FROM_CALL_KINDS, CALL_COVERAGE,
+  SCENARIO_ROWS, VERDICTS, FITS, FIT_ABOUT, GAP_ITEMS, GAP_STATUS, RED_LINE_KINDS, JUSTIFICATION_KEYS, FROM_CALL_KINDS, CALL_COVERAGE,
   SR_VERDICTS, SR_TERMS, SR_REPLACEMENT, SR_ELEMENTS, SR_ELEMENT_STATUS,
 } from "./shared";
 import { HUB_NEEDS, HUB_NOTE_HOLDS, NEED_OUTCOMES, PROVIDER_REASONS, REPLACE_LOSSES, REPLACE_REASONS } from "./concert-hub";
@@ -42,6 +42,7 @@ export const AdviceCheckOutput = z.object({
     fit: z.object({
       result: z.enum(FITS),
       explanation: z.string().describe("One or two short sentences: whether the recommendation fits the framework, the licence and the scenario sheet, and if not, why not in a few words"),
+      about: z.enum(FIT_ABOUT).describe("NONE when it fits. ADVICE when the recommendation itself is wrong (outside the licence, the wrong product for the need, or it can't meet the need within the budget). RECORD when the advice looks right and something about it just isn't recorded or explained"),
     }),
   }),
   gaps: z.array(z.object({

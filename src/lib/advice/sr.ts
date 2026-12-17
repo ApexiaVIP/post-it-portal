@@ -20,6 +20,7 @@ import { readyCalls } from "./run";
 import { docxText } from "./docx";
 import { chainOf, latestNotes, notesScores } from "./db";
 import { hubText } from "./concert-hub";
+import { responsesText } from "./case";
 import { notesText, type Notes } from "@/lib/notes/shared";
 import {
   GAP_LABEL, RED_LINE_KIND_LABEL, SR_ELEMENTS, SR_ELEMENT_LABEL, VERDICT_LABEL,
@@ -54,11 +55,13 @@ function findings(r: AdviceCheckResult): string {
   const open = r.red_lines.map((x, i) => `${i + 1}. [${RED_LINE_KIND_LABEL[x.kind]}] ${x.action}`);
   const gaps = r.gaps.filter((g) => g.status === "MISSING").map((g) => `- ${GAP_LABEL[g.item]}: ${g.detail}`);
   const just = (r.justification ?? []).map((j) => `- ${j.text}`);
+  const answers = responsesText(r);
   return [
     `Verdict: ${VERDICT_LABEL[r.part0.verdict] ?? r.part0.verdict}`,
     open.length ? `Red lines still open:\n${open.join("\n")}` : "No red lines open.",
     gaps.length ? `Still missing on the sheet:\n${gaps.join("\n")}` : "",
     just.length ? `The justification the check drafted:\n${just.join("\n")}` : "",
+    answers ? `What the adviser answered on those points. A correction replaces what the sheet says, and a point marked accepted is settled:\n${answers}` : "",
   ].filter(Boolean).join("\n\n");
 }
 

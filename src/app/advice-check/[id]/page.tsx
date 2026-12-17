@@ -7,6 +7,9 @@
  * screens. The full justification and every statement in it are folded away
  * for the file. Once the sale's calls are in Call QA, the statements are
  * tested against them and the result shows at the end.
+ *
+ * Every point has its own answer box (Poz, 17 Dec 2026), saved as it is
+ * typed, so a case is worked through here without running it again.
  */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -14,10 +17,12 @@ import { useParams, useRouter } from "next/navigation";
 import {
   CLOSING_LINE, GAP_ITEMS, GAP_LABEL, GAP_STATUS_LABEL, JUSTIFICATION_HEADING, JUSTIFICATION_KEYS,
   READINESS_STYLE, RED_LINE_KIND_LABEL, SCENARIO_LABEL, VERDICT_LABEL, FROM_CALL_LABEL, justificationText, summarise, unreadable,
-  CALL_COVERAGE_LABEL, HOW_DEALT_LABEL, SR_ELEMENT_LABEL, SR_ELEMENT_STATUS_LABEL, SR_REPLACEMENT_LABEL,
+  CALL_COVERAGE_LABEL, DISCLOSURE_STATUS_LABEL, HOW_DEALT_LABEL, SR_ELEMENT_LABEL, SR_ELEMENT_STATUS_LABEL, SR_REPLACEMENT_LABEL,
   type AdviceCheckResult, type CallCoverage, type CallsReview, type CheckCall, type GapItem, type GapStatus,
-  type CaseProgress, type SrCheck, type SrElementStatus,
+  type PointResponse, type SrCheck, type SrElementStatus,
 } from "@/lib/advice/shared";
+import { pointsOf, pointState, type CaseProgress, type Point } from "@/lib/advice/case";
+import { CaseHistory, CaseStatus, EarlierAnswers, PointAnswer, PrintSummary, TransferPanel, type AnswerContext } from "@/components/advice-case";
 import { hubFilled } from "@/lib/advice/concert-hub";
 import { ConcertHubPage } from "@/components/concert-hub-page";
 import { STATEMENT_LABEL, STATEMENT_STYLE } from "@/lib/qa/notes-check";
@@ -48,9 +53,11 @@ interface Check {
 interface Detail {
   check: Check;
   pages: number;
-  previous: { id: number; created_at: string; gaps: { item: GapItem; status: GapStatus }[] } | null;
+  previous: { id: number; created_at: string; gaps: { item: GapItem; status: GapStatus }[]; answers?: { point: Point; answer: PointResponse }[] } | null;
   next_id: number | null;
   progress: CaseProgress | null;
+  /** The newest notes check on the case. */
+  notes_check_id: number | null;
   /** The linked sale's transcribed calls. */
   calls_ready: CheckCall[];
   against_calls: { id: number; status: string; result: StatementsRunResult | null; error: string | null; finished_at: string | null } | null;
@@ -112,6 +119,7 @@ export default function AdviceCheckPage() {
   const [busy, setBusy] = useState(false);
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [copied, copy] = useCopy();
+  const [short, setShort] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -123,6 +131,14 @@ export default function AdviceCheckPage() {
     }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
+  // The short print: only the summary shows while the print window is open.
+  useEffect(() => {
+    if (!short) return;
+    const done = () => setShort(false);
+    window.addEventListener("afterprint", done);
+    const t = setTimeout(() => window.print(), 50);
+    return () => { clearTimeout(t); window.removeEventListener("afterprint", done); };
+  }, [short]);
   const srRunning = data?.check.result?.sr_check?.status === "running"
     && Date.now() - new Date(data.check.result.sr_check.started_at).getTime() < 15 * 60 * 1000;
   const running = data?.check.status === "running" || data?.against_calls?.status === "running" || srRunning;
@@ -168,9 +184,23 @@ export default function AdviceCheckPage() {
   // Calls on the sale this check hasn't read yet.
   const newCalls = data.calls_ready.filter((k) => !usedCalls.some((u) => u.id === k.id));
   const canAddCall = c.status === "done" && !!c.sheet_text && newCalls.length > 0 && !data.next_id;
+  const responses = r?.responses ?? {};
+  const canRunAnswers = !canAddCall && c.status === "done" && !!c.sheet_text && Object.keys(responses).length > 0 && !data.next_id;
+  const points = new Map(pointsOf(r).map((p) => [p.key, p]));
+  const ctx: AnswerContext = { checkId: c.id, responses, reviewer: data.me.reviewer, locked: !!data.next_id, onSaved: load };
+  const answer = (key: string) => <PointAnswer key={key} point={points.get(key)} ctx={ctx} />;
+  const step = (key: string) => data.progress?.steps.find((s) => s.key === key);
+  // The red lines, once every one has an answer, and once every answer is accepted.
+  const lineStates = [...points.values()].filter((p) => p.kind === "red_line" || p.kind === "fit").map((p) => pointState(p, responses[p.key]));
+  const linesAccepted = lineStates.length > 0 && lineStates.every((s) => s === "done");
+  const linesAnswered = lineStates.length > 0 && lineStates.every((s) => s === "done" || s === "waiting");
+  const smallGaps = [...points.values()].filter((p) => p.kind === "gap");
+  const title = c.client_label;
+  const sub = `${c.adviser_name ?? c.created_by}, fact find call ${fmtDay(c.fact_find_date)}, check ${c.id}, printed ${fmtWhen(new Date().toISOString())}`;
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-6">
+    <main className={`mx-auto max-w-5xl px-4 py-6 ${short ? "print-short" : ""}`}>
+      {r && data.progress && <PrintSummary title={title} sub={sub} p={data.progress} r={r} />}
       <div className="flex flex-wrap items-start justify-between gap-3 border-b-2 border-slate-900 pb-3">
         <div>
           <div className="no-print text-sm text-slate-500"><Link href="/advice-check" className="hover:underline">Advice check</Link> / check {c.id}</div>
@@ -192,12 +222,19 @@ export default function AdviceCheckPage() {
               {busy ? "Starting…" : "Run it again with the call"}
             </button>
           )}
-          {c.status === "done" && (
-            <Link href={c.fact_find_id ? `/advice-check/form/${c.fact_find_id}` : `/advice-check/new?from=${c.id}`} className="rounded bg-teal-700 px-3 py-1.5 font-medium text-white hover:bg-teal-800">
-              {c.fact_find_id ? "Back to the form" : r && r.red_lines.length > 0 ? "Answer the red lines and run it again" : "Run it again with the updated sheet"}
+          {canRunAnswers && (
+            <button type="button" onClick={withCall} disabled={busy} title="Runs it on the same sheet with your answers. Nothing to key again."
+              className="rounded border border-teal-700 px-3 py-1.5 font-medium text-teal-800 hover:bg-teal-50 disabled:opacity-40">
+              {busy ? "Starting…" : "Run it again with my answers"}
+            </button>
+          )}
+          {c.status === "done" && !data.next_id && (
+            <Link href={c.fact_find_id ? `/advice-check/form/${c.fact_find_id}` : `/advice-check/new?from=${c.id}`} className="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50">
+              {c.fact_find_id ? "Back to the form" : "Run it again with a new sheet"}
             </Link>
           )}
-          {c.status === "done" && <button type="button" onClick={() => window.print()} className="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50">Print</button>}
+          {c.status === "done" && data.progress && <button type="button" onClick={() => setShort(true)} className="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50">Print summary</button>}
+          {c.status === "done" && <button type="button" onClick={() => window.print()} className="rounded border border-slate-300 px-3 py-1.5 hover:bg-slate-50">Print everything</button>}
           {c.status !== "running" && <button type="button" onClick={remove} className="rounded border border-red-300 px-3 py-1.5 text-red-700 hover:bg-red-50">Delete</button>}
         </div>
       </div>
@@ -235,22 +272,24 @@ export default function AdviceCheckPage() {
 
       {r && sum && (
         <>
-          {data.progress && <Progress p={data.progress} newer={data.next_id} before={before} />}
-          <Verdict r={r} />
+          {data.progress && <CaseStatus p={data.progress} r={r} newer={data.next_id} before={before} ctx={ctx} />}
+          <Verdict r={r} answer={answer} />
 
-          <div className={`mt-4 rounded-lg border-2 p-4 ${sum.readiness === "ready" ? "border-emerald-600 bg-emerald-50" : ["missing", "confirm", "no_recommendation", "unclear"].includes(sum.readiness) ? "border-amber-500 bg-amber-50" : "border-red-600 bg-red-50"}`}>
+          <div className={`mt-4 rounded-lg border-2 p-4 ${sum.readiness === "ready" || linesAccepted ? "border-emerald-600 bg-emerald-50" : ["missing", "confirm", "no_recommendation", "unclear"].includes(sum.readiness) || linesAnswered ? "border-amber-500 bg-amber-50" : "border-red-600 bg-red-50"}`}>
             <p className="flex items-center gap-2">
               <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${READINESS_STYLE[sum.readiness]}`}>{sum.label}</span>
             </p>
             <p className="mt-2 font-semibold">
-              {sum.readiness === "doesnt_fit" ? "Change the recommendation or speak to Guy. Don't write notes for it as it stands."
+              {linesAccepted ? "Every one is answered and accepted."
+                : linesAnswered ? "Every one is answered. Pauline or Guy to accept or send back."
+                : sum.readiness === "doesnt_fit" ? "Change the recommendation or speak to Guy. Don't write notes for it as it stands."
                 : sum.readiness === "speak_to_guy" ? "Speak to Guy before you present this."
                 : sum.readiness === "no_recommendation" ? "No recommendation was found. Fill in the policy pages (7 to 9) or type it, then run the check again."
-                : sum.readiness === "unclear" ? "The check couldn't tell whether your recommendation fits. Put right what it says above, then run it again."
-                : sum.readiness === "red_lines" ? (c.fact_find_id ? "Put these right, then run it again. Don't work around them with wording." : "Answer each one with what the client told you (Answer the red lines, above), then run it again. Don't work around them with wording.")
+                : sum.readiness === "unclear" ? "The check couldn't tell whether your recommendation fits. Answer what it says above."
+                : sum.readiness === "red_lines" ? (c.fact_find_id ? "Put these right, then run it again. Don't work around them with wording." : "Answer each one in its box: where it was covered, what you corrected, or what the client told you. Pauline or Guy then accepts it. Don't work around them with wording.")
                 : sum.readiness === "missing" ? (before ? "No red lines. Pick up the smaller gaps on the advice call if you can." : `No red lines, but close the smaller gaps before you submit${sum.onPage > 0 ? `, including what's marked in amber below` : ""}.`)
                 : sum.readiness === "from_call" ? "No red lines. Put the points from the call below on your sheet, so the file matches the call."
-                : sum.readiness === "confirm" ? "You gave the check something that isn't on your sheet. Confirm it below, then run it again."
+                : sum.readiness === "confirm" ? "You gave the check something that isn't on your sheet. Confirm it below."
                 : before ? "No red lines. Go ahead with the advice call."
                 : "Nothing is missing. Complete Concert Hub from the page below, and enter every figure you gathered, mandatory or not."}
             </p>
@@ -262,6 +301,7 @@ export default function AdviceCheckPage() {
                     <span className="flex-1">
                       {x.action}
                       {r.repeat && !x.earlier && x.new_because && <span className="mt-0.5 block text-xs text-slate-500">New because: {x.new_because}</span>}
+                      {answer(`red-${i + 1}`)}
                     </span>
                     <span className="flex h-fit flex-col items-end gap-1">
                       <span className="whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">{RED_LINE_KIND_LABEL[x.kind]}</span>
@@ -280,17 +320,17 @@ export default function AdviceCheckPage() {
             )}
           </div>
 
-          <CallsPanel calls={usedCalls} review={r.calls_review} />
+          <CallsPanel calls={usedCalls} review={r.calls_review} answer={answer} />
 
           {(r.from_call ?? []).length > 0 && (
             <div className="mt-4 rounded border border-amber-300 bg-white p-3 text-sm">
               <p className="font-bold">From the call: put these on your sheet</p>
-              <p className="text-xs text-slate-600">The call covers these, so they aren&apos;t questions for the client. Add or correct them on the paper sheet so it matches the call. Listen again if one doesn&apos;t sound right: the transcript is machine made.</p>
+              <p className="text-xs text-slate-600">The call covers these, so they aren&apos;t questions for the client. Add or correct each one on the paper sheet so it matches the call, then say so here: there&apos;s no need to run the check again. Listen again if one doesn&apos;t sound right: the transcript is machine made.</p>
               <ol className="mt-2 space-y-1.5">
                 {(r.from_call ?? []).map((x, i) => (
                   <li key={i} className="flex gap-2 rounded border border-slate-200 px-3 py-1.5">
                     <span className="font-bold">{i + 1}.</span>
-                    <span className="flex-1">{x.what} <span className="whitespace-nowrap text-xs text-slate-500">{x.at}</span></span>
+                    <span className="flex-1">{x.what} <span className="whitespace-nowrap text-xs text-slate-500">{x.at}</span>{answer(`call-${i + 1}`)}</span>
                     <span className="h-fit whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">{FROM_CALL_LABEL[x.kind]}</span>
                   </li>
                 ))}
@@ -301,28 +341,43 @@ export default function AdviceCheckPage() {
           {r.not_on_sheet.length > 0 && (
             <div className="mt-4 rounded border border-amber-300 bg-white p-3 text-sm">
               <p className="font-bold">You told the check this, but it isn&apos;t on your sheet</p>
-              <p className="text-xs text-slate-600">Only if it was said on the recorded call: add it to the sheet and run the check again. If you can&apos;t confirm it, leave it out.</p>
-              <ul className="mt-1 list-disc space-y-1 pl-6">{r.not_on_sheet.map((x, i) => <li key={i}><span className="font-medium">{x.statement}</span> {x.note}</li>)}</ul>
+              <p className="text-xs text-slate-600">Only if it was said on a recorded call. If you can&apos;t confirm it, leave it out and say so.</p>
+              <ul className="mt-1 list-disc space-y-1 pl-6">{r.not_on_sheet.map((x, i) => <li key={i}><span className="font-medium">{x.statement}</span> {x.note}{answer(`sheet-${i + 1}`)}</li>)}</ul>
             </div>
           )}
 
           {notRead.length > 0 && (
             <div className="mt-4 rounded border border-amber-300 bg-amber-50 p-3 text-sm">
               <p className="font-bold">Couldn&apos;t be read clearly</p>
-              <p className="text-xs text-slate-600">{usedCalls.length > 0 ? "How the sheet was read. Where the call settles one of these, it's under From the call above." : "Check these against your sheet. If any is wrong, type it in and run the check again."}</p>
+              <p className="text-xs text-slate-600">{usedCalls.length > 0 ? "How the sheet was read. Where the call settles one of these, it's under From the call above." : "Check these against your sheet. If any is wrong, say so in the box below."}</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-6">{notRead.map((x, i) => <li key={i}>{x}</li>)}</ul>
             </div>
           )}
 
+          <div className="mt-4 rounded border border-slate-200 bg-white p-3 text-sm">
+            <p className="font-bold">Something else wrong, or the check should know?</p>
+            <p className="text-xs text-slate-600">For example a tick or a figure it misread. It goes to the Notes check and the report check too, so the mistake isn&apos;t carried on.</p>
+            {answer("other")}
+          </div>
+
           <Changes previous={data.previous} r={r} />
+          <EarlierAnswers answers={data.previous?.answers ?? []} />
 
           {hubFilled(r.hub) && (
-            <Section title="Concert Hub" note={`Work down this with Concert Hub open: it's in the order of the screens. Check every choice and note against what was said on the call. Where something is marked in amber, don't choose for yourself: put it right and run the check again.`}>
+            <Section title="Concert Hub" note={`Work down this with Concert Hub open: it's in the order of the screens. Check every choice and note against what was said on the call. Where something is marked in amber, don't choose for yourself: put it right first. If you've corrected something above, correct it here as well.`}>
               <ConcertHubPage hub={r.hub} copied={copied} copy={copy} />
             </Section>
           )}
 
-          {!before && <div id="report"><SrPanel id={c.id} sr={r.sr_check} openLines={r.red_lines.length} onChange={load} /></div>}
+          {!before && data.progress && (
+            <div id="transfer" className="scroll-mt-4">
+              <Section title="Notes entered in Concert Hub" note="Once the notes have passed and you've entered them, copy each one back out of Concert Hub and paste it here. The portal compares them word for word with the notes that passed, so nothing changes on the way in. What you paste isn't kept.">
+                <TransferPanel checkId={c.id} ready={!!step("notes")?.done} matched={!!step("transfer")?.done} notesCheckId={data.notes_check_id} locked={!!data.next_id} onSaved={load} />
+              </Section>
+            </div>
+          )}
+
+          {!before && <div id="report"><SrPanel id={c.id} sr={r.sr_check} openLines={step("advice")?.done ? 0 : r.red_lines.filter((_, i) => !responses[`red-${i + 1}`]).length} onChange={load} /></div>}
 
           {data.against_calls && <AgainstCalls run={data.against_calls} r={r} />}
 
@@ -334,6 +389,15 @@ export default function AdviceCheckPage() {
               <div className="mt-3">
                 <p className="font-bold">Worth asking on the same call</p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-6">{r.questions.map((q, i) => <li key={i}>{q}</li>)}</ul>
+              </div>
+            )}
+            {smallGaps.length > 0 && (
+              <div className="mt-3">
+                <p className="font-bold">Smaller gaps</p>
+                <p className="text-xs text-slate-600">These don&apos;t hold the case up. Answer any you can, so Pauline can see why.</p>
+                <ul className="mt-1 space-y-2">
+                  {smallGaps.map((p) => <li key={p.key} className="rounded border border-slate-200 px-3 py-1.5"><span className="font-medium">{p.tag}:</span> {p.text}{answer(p.key)}</li>)}
+                </ul>
               </div>
             )}
             <div className="mt-3 overflow-x-auto">
@@ -397,6 +461,8 @@ export default function AdviceCheckPage() {
             </details>
           )}
 
+          <CaseHistory history={r.history ?? []} />
+
           <p className="mt-8 border-t border-slate-200 pt-3 text-xs italic text-slate-600">{CLOSING_LINE}</p>
         </>
       )}
@@ -428,35 +494,7 @@ export default function AdviceCheckPage() {
   );
 }
 
-/**
- * Whether the case can go to Pauline (Poz, 16 Dec 2026). It prints with the
- * check, at the top, so a printed copy shows what was still open.
- */
-function Progress({ p, newer, before }: { p: CaseProgress; newer: number | null; before: boolean }) {
-  const complete = p.complete && !newer;
-  return (
-    <div className={`mt-4 break-inside-avoid rounded-lg border-2 p-4 ${complete ? "border-emerald-600 bg-emerald-50" : "border-red-600 bg-red-50"}`}>
-      <p className={`text-lg font-bold ${complete ? "text-emerald-800" : "text-red-800"}`}>
-        {newer ? "REPLACED: use the newer check on this case" : complete ? "COMPLETE: ready for Pauline" : "INCOMPLETE: not ready for Pauline"}
-      </p>
-      {!newer && (
-        <ul className="mt-2 space-y-1 text-sm">
-          {p.steps.map((s) => (
-            <li key={s.key} className="flex flex-wrap items-baseline gap-2">
-              <span className={`w-14 rounded px-1.5 py-0.5 text-center text-[11px] font-semibold ${s.done ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}`}>{s.done ? "Done" : "To do"}</span>
-              <span className="font-medium">{s.title}</span>
-              <span className="text-slate-600">{s.detail}</span>
-              {s.key === "notes" && !s.done && <Link href="/notes-check" className="no-print text-teal-800 underline">Open the Notes check and pick this client</Link>}
-              {s.key === "report" && !s.done && s.detail !== "Being checked" && !before && <a href="#report" className="no-print text-teal-800 underline">Go to the report check</a>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function Verdict({ r }: { r: AdviceCheckResult }) {
+function Verdict({ r, answer }: { r: AdviceCheckResult; answer: (key: string) => React.ReactNode }) {
   const p = r.part0;
   const bad = p.fit.result === "DOES_NOT_FIT" || p.speak_to_guy || p.verdict === "SPEAK_TO_GUY" || p.verdict === "CANNOT_ADVISE";
   return (
@@ -468,12 +506,14 @@ function Verdict({ r }: { r: AdviceCheckResult }) {
         {p.speak_to_guy && <p className="mt-1 font-semibold text-red-800">Speak to Guy before you present{p.rows.includes("retired_couple") ? " term cover" : ""}.</p>}
         <p className="mt-2">
           <span className="font-semibold">Does it fit? </span>
-          {p.fit.result === "FITS" ? "Yes." : p.fit.result === "DOES_NOT_FIT" ? <span className="font-semibold text-red-800">No.</span> : "Can't tell from what's here."}{" "}
+          {p.fit.result === "FITS" ? "Yes." : p.fit.result === "DOES_NOT_FIT" ? <span className="font-semibold text-red-800">No.</span> : p.fit.about === "RECORD" ? "The advice looks right, but the record doesn't show it yet." : "Can't tell from what's here."}{" "}
           {p.fit.explanation}
         </p>
+        {answer("guy")}
+        {answer("fit")}
         {p.recommendation.length > 0 && (
           <div className="mt-3 overflow-x-auto">
-            <p className="text-xs font-semibold text-slate-600">Your recommendation, as the check read it. If a figure is wrong, type it in and run the check again.</p>
+            <p className="text-xs font-semibold text-slate-600">Your recommendation, as the check read it. Check every figure, and whether each policy is level, decreasing or indexed.</p>
             <table className="mt-1 w-full text-left text-xs">
               <thead className="text-slate-500"><tr>{["", "Who", "Product", "Sum assured", "Term", "Premium", "Other"].map((h) => <th key={h} className="py-1 pr-3 font-medium">{h}</th>)}</tr></thead>
               <tbody>
@@ -484,6 +524,7 @@ function Verdict({ r }: { r: AdviceCheckResult }) {
                 ))}
               </tbody>
             </table>
+            {answer("rec")}
           </div>
         )}
       </div>
@@ -497,10 +538,9 @@ const COVERAGE_STYLE: Record<CallCoverage, string> = {
   NOT_ON_THE_CALLS: "bg-red-100 text-red-800",
   NOT_YET: "bg-slate-100 text-slate-700",
 };
-const DISCLOSURE_LABEL = { MISSING: "Missing", PARTIAL: "Partly given", WRONG: "Given wrongly" } as const;
 
 /** What the calls held (Pauline, 9 Dec 2026), so everyone sees what the outcome was based on. */
-function CallsPanel({ calls, review }: { calls: CheckCall[]; review?: CallsReview }) {
+function CallsPanel({ calls, review, answer }: { calls: CheckCall[]; review?: CallsReview; answer: (key: string) => React.ReactNode }) {
   if (calls.length === 0) {
     return (
       <div className="mt-4 rounded border border-slate-200 bg-white p-3 text-sm">
@@ -530,8 +570,8 @@ function CallsPanel({ calls, review }: { calls: CheckCall[]; review?: CallsRevie
             <ul className="mt-1 space-y-1">
               {review.disclosures.map((d, i) => (
                 <li key={i} className="flex gap-2 rounded border border-red-200 bg-red-50/50 px-3 py-1.5">
-                  <span className="h-fit whitespace-nowrap rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-800">{DISCLOSURE_LABEL[d.status]}</span>
-                  <span className="flex-1"><span className="font-medium">{d.disclosure}</span>{d.note ? `: ${d.note}` : ""}</span>
+                  <span className="h-fit whitespace-nowrap rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-800">{DISCLOSURE_STATUS_LABEL[d.status]}</span>
+                  <span className="flex-1"><span className="font-medium">{d.disclosure}</span>{d.note ? `: ${d.note}` : ""}{answer(`disc-${i + 1}`)}</span>
                 </li>
               ))}
             </ul>
@@ -580,7 +620,7 @@ function SrPanel({ id, sr, openLines, onChange }: { id: number; sr?: SrCheck; op
     <Section title="Suitability report check" note="Before you issue the suitability report, drop it in here (the Word document from ConcertHub, or a PDF). It's checked against the sheet, your recommendation, your Concert Hub notes, the calls and the SAF, and you get a list of what to fix first. The report isn't kept.">
       {openLines > 0 && (
         <p className="mb-2 rounded border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
-          This check still has {openLines} red line{openLines === 1 ? "" : "s"} open. Deal with {openLines === 1 ? "it" : "them"} and run the check again before you issue the report.
+          This check still has {openLines} red line{openLines === 1 ? "" : "s"} without an answer. Deal with {openLines === 1 ? "it" : "them"} before you issue the report.
         </p>
       )}
       <label

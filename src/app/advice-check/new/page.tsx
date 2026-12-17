@@ -19,7 +19,8 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { uploadPage } from "@/lib/advice/upload";
-import { HOW_DEALT, HOW_DEALT_LABEL, RED_LINE_KIND_LABEL, type HowDealt, type RedLine } from "@/lib/advice/shared";
+import { HOW_DEALT, HOW_DEALT_LABEL, RED_LINE_KIND_LABEL, type AdviceCheckResult, type HowDealt } from "@/lib/advice/shared";
+import { redLineAnswers } from "@/lib/advice/case";
 import { AUDIO_ACCEPT, CALL_TYPE_OPTIONS, isAudio, uploadRecordings, type PickedRecording } from "@/lib/reci/upload-recordings";
 
 interface Sale { id: number; client: string; booked_date: string | null; held: number; sent: number }
@@ -37,7 +38,7 @@ interface Prefill {
   adviser_id: number | null;
   adviser_name: string | null;
   status: string;
-  result: { red_lines?: RedLine[] } | null;
+  result: AdviceCheckResult | null;
 }
 
 function today(): string {
@@ -92,6 +93,10 @@ function NewCheckForm() {
           setClient(c.client_label); setCaseType(c.case_type); setDate(c.fact_find_date);
           setRec(c.recommendation); setPresented(c.presented || after); setNotesAnyway(c.notes_anyway);
           setTyped(c.sheet_text ?? "");
+          // What they already answered on the check itself (Poz, 17 Dec 2026).
+          const given = c.status === "done" ? redLineAnswers(c.result) : [];
+          setAnswers(Object.fromEntries(given.map((a) => [a.n, a.answer])));
+          setHows(Object.fromEntries(given.map((a) => [a.n, a.how])));
         } else {
           setError("Couldn't find the earlier check.");
         }
@@ -263,7 +268,7 @@ function NewCheckForm() {
       {prev && (
         <p className="mt-1 text-sm text-slate-600">
           {lines.length
-            ? "Answer each red line below with what the client told you, then run it again. The check starts from its last findings, so only what you answer or change moves."
+            ? "Only needed if the sheet, the recommendation or the calls have changed. Anything you answered on the last check goes with it, so you don't need to type it again. The check starts from its last findings, so only what you answer or change moves."
             : "Update the sheet below with what the client told you on the call, or upload new photos of the updated sheet, then run it again."}
         </p>
       )}

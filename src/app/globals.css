@@ -58,3 +58,10 @@
 
 /* By default .print-only is hidden on screen. */
 .print-only { display: none; }
+
+/* The advice check's one page summary: only on paper, and only for "Print summary". */
+.print-summary { display: none; }
+@media print {
+  .print-short > * { display: none !important; }
+  .print-short > .print-summary { display: block !important; }
+}

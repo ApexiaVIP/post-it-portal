@@ -6,7 +6,8 @@ import { NextResponse } from "next/server";
 import { sql } from "@vercel/postgres";
 import { getSession, canUseAdviceCheck, isAdviceReviewer } from "@/lib/auth";
 import type { CaseType } from "@/lib/qa/shared";
-import type { AdviceCheckResult, CheckStatus, NotesScore } from "./shared";
+import type { AdviceCheckResult, CheckStatus } from "./shared";
+import { caseProgress, type CaseProgress, type NotesScore } from "./case";
 
 export interface AdviceUser {
   username: string;
@@ -111,4 +112,19 @@ export function latestNotes(chain: number[], scores: Awaited<ReturnType<typeof n
   const found = chain.map((id) => scores.get(id)).filter((x): x is NotesScore & { created_at: string } => !!x);
   found.sort((a, b) => b.id - a.id);
   return found[0] ? { id: found[0].id, score: found[0].score } : null;
+}
+
+/** Where a finished check's case has got to. */
+export async function progressOf(c: Pick<CheckRow, "id" | "status" | "result">): Promise<{ progress: CaseProgress | null; notes: NotesScore | null }> {
+  if (c.status !== "done") return { progress: null, notes: null };
+  const chain = await chainOf(c.id);
+  const notes = latestNotes(chain, await notesScores(chain));
+  return { progress: caseProgress(c.result, notes), notes };
+}
+
+/** Why a check can't be answered or confirmed now, if it can't: only a finished check, and only the newest on a case. */
+export async function notCurrent(c: Pick<CheckRow, "id" | "status" | "result">): Promise<string | null> {
+  if (c.status !== "done" || !c.result?.part0) return "The check has to finish first.";
+  const next = await sql`SELECT 1 FROM advice_checks WHERE previous_id = ${c.id} AND deleted_at IS NULL LIMIT 1`;
+  return next.rows.length ? "There is a newer check on this case: use that one." : null;
 }

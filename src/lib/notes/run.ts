@@ -18,6 +18,7 @@ import { loadAdviceStandards } from "@/lib/advice/standards";
 import { GUY_SUMMARY, GUY_SUMMARY_TITLE } from "@/lib/advice/guidance";
 import { scrubSheet } from "@/lib/advice/scrub";
 import { RED_LINE_KIND_LABEL, VERDICT_LABEL, type AdviceCheckResult } from "@/lib/advice/shared";
+import { responsesText } from "@/lib/advice/case";
 import { NotesCheckSchema } from "./schema";
 import {
   CRITERIA, NOTE_KEYS, notesText, scoreNotes,
@@ -39,7 +40,8 @@ const HOW = `HOW TO JUDGE THE NOTES
 
 HOW TO WRITE THE SUGGESTED NOTES
 - Write the notes the adviser should enter, under Concert Hub's Note Types: Needs, Outgoings and Recommendation, and any other note they wrote.
-- Use only facts from the adviser's notes and the Fact Find sheet. Never invent a fact, figure, reason, quote, provider or decision. Where something a reviewer needs isn't in either, put a prompt in square brackets starting ADD, for example [ADD: what Anna said the money is for] or [ADD: why 20 years and not to the end of the mortgage]. The adviser fills these in from what the client actually said.
+- Anything the sheet shows as not marked, blank or [unclear] is not a fact: never write it as one (for example never call cover indexed unless it clearly is). Children's critical illness is not the client's own cover. If the premiums add up to more than the budget, say by how much.
+- Use only facts from the adviser's notes, the Fact Find sheet and the adviser's answers on the advice check. Never invent a fact, figure, reason, quote, provider or decision. Where something a reviewer needs isn't in either, put a prompt in square brackets starting ADD, for example [ADD: what Anna said the money is for] or [ADD: why 20 years and not to the end of the mortgage]. The adviser fills these in from what the client actually said.
 - Keep the adviser's own words where they work. Put the client's words in quotation marks only where the adviser or the sheet has them that way.
 - Write about the clients in the third person by first name (Anna and Ben, or they), in plain British English, whole words with no abbreviations (critical illness, income protection, family income benefit), and no dashes as punctuation. Don't say the same thing in two notes.
 - Keep to the word limits by leaving out what matters least.
@@ -72,10 +74,12 @@ function plain<T>(v: T): T {
 function adviceFindings(r: AdviceCheckResult | null): string {
   if (!r?.part0) return "";
   const open = (r.red_lines ?? []).map((x, i) => `${i + 1}. [${RED_LINE_KIND_LABEL[x.kind]}] ${x.action}`);
+  const answers = responsesText(r);
   return [
     `The advice check's verdict on the sheet: ${VERDICT_LABEL[r.part0.verdict] ?? r.part0.verdict}`,
     open.length ? `Red lines it found on the sheet:\n${open.join("\n")}` : "It found no red lines on the sheet.",
-  ].join("\n");
+    answers ? `What the adviser answered on the advice check's points. A correction replaces what the sheet says, and a point marked accepted is settled:\n${answers}` : "",
+  ].filter(Boolean).join("\n");
 }
 
 const today = () => new Date().toISOString().slice(0, 10);

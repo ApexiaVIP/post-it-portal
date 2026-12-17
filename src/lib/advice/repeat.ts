@@ -20,6 +20,7 @@ import {
   ALWAYS_RED, ANSWERS_HEADING, GAP_ITEMS, HOW_DEALT, HOW_DEALT_LABEL, NOTES_HEADING, RED_LINE_KIND_LABEL,
   type AdviceCheckResult, type Fit, type GapItem, type GapStatus, type HowDealt, type RedLine, type RedLineRecord, type RepeatInfo,
 } from "./shared";
+import { personName, POINT_HOW_LABEL, responsesText } from "./case";
 
 /** What the model adds on a repeat (RepeatCheckOutput). */
 export interface RepeatExtras {
@@ -35,6 +36,28 @@ export function withoutExtras<T extends object>(r: T): Omit<T, keyof RepeatExtra
   delete copy.reopened;
   delete copy.fit_changed_because;
   return copy;
+}
+
+/**
+ * A red line whose answer Pauline or Guy accepted stays cleared (Poz, 17 Dec
+ * 2026): a person has decided it, so the rerun doesn't open it again. If
+ * something new contradicts the answer, that is a new red line of its own.
+ */
+export function withAccepted<T extends AdviceCheckResult & RepeatExtras>(out: T, prev: AdviceCheckResult): T {
+  const accepted = new Map<number, string>();
+  (prev.red_lines ?? []).forEach((_, i) => {
+    const a = prev.responses?.[`red-${i + 1}`];
+    if (a?.decision?.ok) accepted.set(i + 1, `Accepted by ${personName(a.decision.by)}. ${POINT_HOW_LABEL[a.how]}${a.note ? `: ${a.note}` : ""}`);
+  });
+  if (accepted.size === 0) return out;
+  return {
+    ...out,
+    red_lines: out.red_lines.filter((x) => !accepted.has(x.earlier ?? 0)),
+    earlier: [
+      ...(out.earlier ?? []).filter((e) => !accepted.has(e.n)),
+      ...Array.from(accepted, ([n, why]) => ({ n, cleared: true, why })),
+    ].sort((x, y) => x.n - y.n),
+  };
 }
 
 const HEADER = /^(TYPED BY THE ADVISER|COMPLETED ON THE ONLINE FORM|READ FROM THE ADVISER'S PHOTOS OR SCANS.*)$/;
@@ -154,6 +177,10 @@ export function repeatText(
       ].filter(Boolean).join("\n\n");
     }
   }
+  // Answered on the check itself, without keying the sheet again (Poz, 17 Dec 2026).
+  const answered = responsesText(prev);
+  const answeredNote = answered ? `
+- The adviser has also answered points on the earlier check itself (THE ADVISER'S ANSWERS, below). Each counts as the sheet and as a change since, in the same way as an answer under ${ANSWERS_HEADING}, and the same limits apply. "${POINT_HOW_LABEL.CORRECTED}" means the sheet was read wrongly: their correction replaces what the sheet text says, everywhere. "${POINT_HOW_LABEL.SHEET_UPDATED}" means it is on the paper sheet now, so leave it out of from_call. "${POINT_HOW_LABEL.LEFT_OUT}" means leave it out of everything. One accepted by Pauline or Guy is settled: don't raise it again in any list, unless the sheet or a call plainly contradicts it, and then say what does. One sent back is still open.` : "";
   const alsoNew = [
     o.stageChanged ? "The recommendation has now been presented, so this check is after the advice call where the earlier one was before it." : "",
     o.newCalls ? "The sale's recorded call is new since the earlier check." : "",
@@ -171,8 +198,9 @@ The adviser ran this check before (check ${prevId}), put right what they could, 
 - Under ${NOTES_HEADING} the adviser may clarify what the check misread or misunderstood. Treat the notes the same way: a correction, or what was already obtained, counts as the sheet; an assertion settles nothing.
 - In earlier, why is read by Pauline and Guy alongside the original red line and the adviser's answer, to see why the case is fit to go on: for a cleared line, say what settled it; for one still open, only what is still needed.
 - If something specific is still needed, the red line stays: carry it into red_lines with earlier set to its number, and say only what is still needed, never what has already been answered. Don't ask for more detail on a point the answer has settled.
+- A gap check item the earlier check doesn't have at all (for example replacement) is new to the check, not a change to the case: judge it from the sheet and the calls.${answeredNote}
 - A new red line (earlier 0) is only for a problem a change since raises${alsoNew ? ", or what the new stage or call raises" : ""}, with that change in new_because. Don't turn a smaller gap the earlier check left out of its red lines into one, and don't reword or split an earlier red line into new ones.
-- Keep the fit as the earlier check had it unless a change bears on it. If it is worse, give the change in fit_changed_because.
+- Keep the fit as the earlier check had it unless a change bears on it, or it was DOES_NOT_FIT or CANNOT_TELL only because something wasn't recorded or explained: judge that again by the rule on what fit is about. If it is worse, give the change in fit_changed_because.
 ${alsoNew ? `- ${alsoNew}\n` : ""}${rules}
 THE EARLIER CHECK (check ${prevId})
 Fit: ${prev.part0.fit.result}. ${prev.part0.fit.explanation}
@@ -180,7 +208,7 @@ Its red lines, numbered:
 ${lines}
 Its gap check:
 ${gaps}
-
+${answered ? `\nTHE ADVISER'S ANSWERS (saved on check ${prevId})\n${answered}\n` : ""}
 WHAT CHANGED ON THE SHEET SINCE
 ${changes}`;
 }
