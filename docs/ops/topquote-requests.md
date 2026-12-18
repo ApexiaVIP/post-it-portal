@@ -111,6 +111,13 @@ The Confirmation Planner (/reci/confirmations) has a "Booked this week" table un
 
 Tan fills it in each day and Hayder can too (`SALES_RECON_EDIT_USERNAMES`). Guy views it (`SALES_RECON_VIEW_USERNAMES`). Admins have everything. The Business Tracker prints the reconciliation for its weeks at the end, so Poz's daily print includes it. It only reads the sales figures and never changes them. The tables are in migration 0039, and every change is kept in `sales_recon_history`.
 
+## Final Sales Check (RECI boards and Business Tracker)
+
+Poz's request of 18 Dec 2026. Her last sign-off on a sale, after every other check. Once a sale is In Processing, On Risk NYP or Paid, its card on the adviser's RECI board shows "Final sales check". She ticks the seven points she has confirmed (application submitted; call transcribed and fully checked; checker outcome with no outstanding red flags; Concert Hub notes verified against the checker; SR checked against the advice; client documents issued, including the SR and TOB; internal sales checklist done) and it only saves once all seven are ticked. The card then shows who ticked it and when. Undo is allowed for a mistake. Ticks and undos both go in `deal_history`.
+- Admins only (Jimmy, Poz). The points are `FINAL_CHECK_POINTS` in `src/lib/reci/schema.ts`.
+- The Business Tracker's Files column shows "Final check X of Y" on every adviser, week, quarter and total row, so Poz's daily print for Guy carries it. Y is submitted sales from week 51 2026 (`FINAL_CHECK_FROM`), when the tick started; earlier sales were signed off on paper and only count if ticked.
+- Columns `final_check_at` and `final_check_by` on `deals`, migration 0041.
+
 ## Concert Hub notes check (/notes-check, menu "Notes check")
 
 Jimmy and Poz, 11 Dec 2026. Openwork's reviewers read the notes on Concert Hub without hearing the calls and have been failing cases on them. The seller types or pastes the notes they're about to enter (Needs, Outgoings, Recommendation, Other), and can pick their advice check for the client so the notes are held to the Fact Find sheet. The check runs in London on the advice check's model, documents and Guy's 3 Dec summary.

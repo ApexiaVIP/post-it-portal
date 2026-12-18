@@ -13,7 +13,7 @@
  *   - Est Net Comm = Gross - Clawback (matches sum of per-adviser Est Comms).
  */
 import { sql } from "@vercel/postgres";
-import { Deal, DealStatus } from "./schema";
+import { Deal, DealStatus, finalCheckDue } from "./schema";
 
 export type Scope =
   | { kind: "year" }
@@ -333,6 +333,10 @@ export interface BizWeekRow {
   files_checked: number;
   files_failed: number;
   files_unchecked: number;
+  // Final Sales Check (Poz, 18 Dec 2026): sales with the application in,
+  // from FINAL_CHECK_FROM on, and how many Poz has signed off.
+  final_due: number;
+  final_done: number;
 }
 
 export interface BizAdviserRollup {
@@ -358,7 +362,14 @@ function emptyBizRow(week: number): BizWeekRow {
     paid_n: 0, on_risk_nyp_n: 0, in_processing_n: 0,
     not_yet_submitted_n: 0, cancelled_n: 0, total_n: 0,
     files_checked: 0, files_failed: 0, files_unchecked: 0,
+    final_due: 0, final_done: 0,
   };
+}
+
+function addFinalCheck(row: BizWeekRow, d: Deal): void {
+  if (!finalCheckDue(d)) return;
+  row.final_due += 1;
+  if (d.final_check_at) row.final_done += 1;
 }
 
 export type FileCheck = "checked" | "failed";
@@ -446,6 +457,7 @@ export async function businessTrackerByAdviser(
     const n = Number(d.no_of_deals ?? 0) || 0;
     addToBiz(row, d.status, c, n);
     addFileCheck(row, d.status, fileChecks.get(d.id));
+    addFinalCheck(row, d);
   }
 
   // Build the result ordered by adviser sort_order.
@@ -478,6 +490,8 @@ export async function businessTrackerByAdviser(
         files_checked:       acc.files_checked + r.files_checked,
         files_failed:        acc.files_failed + r.files_failed,
         files_unchecked:     acc.files_unchecked + r.files_unchecked,
+        final_due:           acc.final_due + r.final_due,
+        final_done:          acc.final_done + r.final_done,
       }),
       emptyBizRow(0),
     );

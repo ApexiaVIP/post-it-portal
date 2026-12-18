@@ -57,7 +57,7 @@ export async function listDealsForAdviser(adviserId: number, year: number): Prom
 }
 
 export async function createDeal(
-  data: Omit<Deal, "id" | "created_at" | "updated_at" | "position" | "cancellation_reason" | "cancellation_notes" | "cancelled_at" | "cancelled_by" | "in_processing_stage" | "nys_check_status" | "nys_check_notes" | "nys_checked_at" | "nys_checked_by" | "welcome_sent_at" | "welcome_sent_to" | "welcome_sent_by" | "in_call_recordings">,
+  data: Omit<Deal, "id" | "created_at" | "updated_at" | "position" | "cancellation_reason" | "cancellation_notes" | "cancelled_at" | "cancelled_by" | "in_processing_stage" | "nys_check_status" | "nys_check_notes" | "nys_checked_at" | "nys_checked_by" | "welcome_sent_at" | "welcome_sent_to" | "welcome_sent_by" | "final_check_at" | "final_check_by" | "in_call_recordings">,
   username: string,
 ): Promise<Deal> {
   const { rows } = await sql<Deal>`
@@ -515,5 +515,28 @@ export async function setCallRecordingsLane(id: number, on: boolean, username: s
     INSERT INTO deal_history (deal_id, changed_by, old_status, new_status, old_commission, new_commission, note)
     VALUES (${id}, ${username}, ${deal.status}, ${deal.status}, ${deal.commission}, ${deal.commission},
             ${on ? "moved to Call recordings" : "moved from Call recordings to Not Yet Submitted"})`;
+  return deal;
+}
+
+/**
+ * Final Sales Check (Poz, 18 Dec 2026): tick or untick Poz's last sign-off
+ * on a sale. Stamps who and when on the deal and writes the change to
+ * deal_history, so there's a trail even after an undo.
+ */
+export async function setFinalCheck(id: number, done: boolean, username: string): Promise<Deal | null> {
+  const { rows } = done
+    ? await sql<Deal>`
+        UPDATE deals SET final_check_at = now(), final_check_by = ${username}, updated_at = now()
+         WHERE id = ${id} RETURNING *`
+    : await sql<Deal>`
+        UPDATE deals SET final_check_at = NULL, final_check_by = NULL, updated_at = now()
+         WHERE id = ${id} RETURNING *`;
+  const deal = rows[0];
+  if (!deal) return null;
+  await sql`
+    INSERT INTO deal_history (deal_id, changed_by, old_status, new_status, old_commission, new_commission, note)
+    VALUES (${id}, ${username}, ${deal.status}, ${deal.status}, ${deal.commission}, ${deal.commission},
+            ${done ? "final_sales_check: completed, all points confirmed" : "final_sales_check: undone"})
+  `;
   return deal;
 }

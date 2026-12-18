@@ -137,6 +137,9 @@ export interface Deal {
   welcome_sent_at: string | null;
   welcome_sent_to: string | null;
   welcome_sent_by: string | null;
+  // Final Sales Check (Poz, 18 Dec 2026): Poz's last sign-off on the sale.
+  final_check_at: string | null;
+  final_check_by: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -178,3 +181,38 @@ export const RESOLD_OUTCOME_LABELS: Record<ResoldOutcome, string> = {
   resold: "Resold",
   pm:     "P&M (pitch and miss)",
 };
+
+// ---------------------------------------------------------------------------
+// Final Sales Check (Poz, 18 Dec 2026)
+// ---------------------------------------------------------------------------
+
+/**
+ * What Poz confirms before she ticks a sale's Final Sales Check, in her
+ * words. The tick is only saved once every point is ticked.
+ */
+export const FINAL_CHECK_POINTS = [
+  { key: "submitted",  label: "Application submitted" },
+  { key: "call",       label: "Call transcribed and fully checked" },
+  { key: "checker",    label: "Checker outcome received with no outstanding red flags" },
+  { key: "notes",      label: "Concert Hub notes updated and verified against the checker's recommendations" },
+  { key: "sr",         label: "SR checked and consistent with the advice given" },
+  { key: "documents",  label: "All relevant client documentation issued, including the SR and TOB" },
+  { key: "checklist",  label: "Internal sales checklist completed" },
+] as const;
+export type FinalCheckPoint = (typeof FINAL_CHECK_POINTS)[number]["key"];
+
+/** The application is in, so the sale can have its final check. */
+export const FINAL_CHECK_STATUSES: readonly DealStatus[] = ["in_processing", "on_risk_nyp", "paid"];
+
+/**
+ * The Business Tracker counts final checks from this week on (the week
+ * the tick started). Earlier sales were signed off on paper, so they only
+ * count if Poz ticks one.
+ */
+export const FINAL_CHECK_FROM = { year: 2026, week: 51 } as const;
+
+export function finalCheckDue(d: Pick<Deal, "status" | "year" | "week" | "final_check_at">): boolean {
+  if (!FINAL_CHECK_STATUSES.includes(d.status)) return false;
+  if (d.final_check_at) return true;
+  return d.year > FINAL_CHECK_FROM.year || (d.year === FINAL_CHECK_FROM.year && d.week >= FINAL_CHECK_FROM.week);
+}

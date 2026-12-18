@@ -17,7 +17,9 @@ import {
   type CancellationReason,
   IN_PROCESSING_STAGES, IN_PROCESSING_STAGE_LABELS,
   NYS_CHECK_STATUSES, NYS_CHECK_STATUS_LABELS,
+  FINAL_CHECK_STATUSES,
 } from "@/lib/reci/schema";
+import { FinalCheckPanel, whoName, whenText } from "@/components/final-check-panel";
 import { PrintButton, PrintHeader } from "@/components/print";
 import { NewDealModal, EditDealModal } from "@/components/deal-modal";
 import { WelcomeEmailPanel } from "@/components/welcome-email-panel";
@@ -395,6 +397,7 @@ function DealCard({ deal, rec, onEdit, dragging }: { deal: Deal; rec?: Recording
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: deal.id });
   const [editing, setEditing] = useState(false);
   const [welcoming, setWelcoming] = useState(false);
+  const [finalChecking, setFinalChecking] = useState(false);
   const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging || dragging ? 0.5 : 1 };
   return (
     <>
@@ -448,6 +451,29 @@ function DealCard({ deal, rec, onEdit, dragging }: { deal: Deal; rec?: Recording
             </button>
           )
         )}
+        {/* Final Sales Check (Poz, 18 Dec 2026): her last sign-off once the application is in. */}
+        {FINAL_CHECK_STATUSES.includes(deal.status) && (
+          deal.final_check_at ? (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); setFinalChecking(true); }}
+              onPointerDown={(e) => e.stopPropagation()}
+              title={`Final sales check completed by ${whoName(deal.final_check_by)} on ${whenText(deal.final_check_at)}`}
+              className="mt-1 block text-left text-xs text-emerald-700 hover:underline"
+            >
+              ✓ Final check: {whoName(deal.final_check_by)}, {whenText(deal.final_check_at)}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); setFinalChecking(true); }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="mt-1 block rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-xs text-slate-700 hover:bg-slate-100"
+            >
+              ☐ Final sales check
+            </button>
+          )
+        )}
         {deal.status === "in_processing" && (
           <InProcessingStageSelect
             deal={deal}
@@ -468,6 +494,9 @@ function DealCard({ deal, rec, onEdit, dragging }: { deal: Deal; rec?: Recording
       </div>
       {editing && <EditDealModal deal={deal} onClose={() => { setEditing(false); onEdit(); }} />}
       {welcoming && <WelcomeEmailPanel dealId={deal.id} onClose={() => { setWelcoming(false); onEdit(); }} />}
+      {finalChecking && (
+        <FinalCheckPanel deal={deal} onClose={(changed) => { setFinalChecking(false); if (changed) onEdit(); }} />
+      )}
     </>
   );
 }

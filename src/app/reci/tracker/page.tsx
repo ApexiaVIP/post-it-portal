@@ -42,6 +42,9 @@ interface BizWeekRow {
   files_checked: number;
   files_failed: number;
   files_unchecked: number;
+  /** Final Sales Check (Poz, 18 Dec 2026): submitted sales from week 51 2026, and how many she has signed off. */
+  final_due: number;
+  final_done: number;
 }
 interface BizAdviserRollup {
   adviser_id: number;
@@ -391,6 +394,8 @@ function PivotedView({ data, quarterFilter, weekRange }: {
     files_checked:       a.files_checked + b.files_checked,
     files_failed:        a.files_failed + b.files_failed,
     files_unchecked:     a.files_unchecked + b.files_unchecked,
+    final_due:           a.final_due + b.final_due,
+    final_done:          a.final_done + b.final_done,
   });
 
   // Build the per-week sections. When a quarter multi-select is active
@@ -564,7 +569,7 @@ function QuarterBlock({ q, sections, advisers, sumRows }: {
               <th className="border-b border-r border-slate-200 px-2 py-1 text-right">Cancelled</th>
               <th className="border-b border-r border-slate-200 px-2 py-1 text-right">%</th>
               <th className="border-b border-r border-slate-200 px-2 py-1 text-right">Total</th>
-              <th className="border-b border-slate-200 px-2 py-1 text-right" title="Poz's sign-off on each sale's Call QA report">Files</th>
+              <th className="border-b border-slate-200 px-2 py-1 text-right" title="Poz's sign-off on each sale's Call QA report, and her final sales check on submitted sales">Files</th>
             </tr>
           </thead>
           <tbody>
@@ -606,7 +611,7 @@ function AdviserTotalsBlock({ advisers, weeksWithData }: {
               <th className="border-b border-r border-slate-200 px-2 py-1 text-right">Cancelled</th>
               <th className="border-b border-r border-slate-200 px-2 py-1 text-right">%</th>
               <th className="border-b border-r border-slate-200 px-2 py-1 text-right">Total</th>
-              <th className="border-b border-slate-200 px-2 py-1 text-right" title="Poz's sign-off on each sale's Call QA report">Files</th>
+              <th className="border-b border-slate-200 px-2 py-1 text-right" title="Poz's sign-off on each sale's Call QA report, and her final sales check on submitted sales">Files</th>
             </tr>
           </thead>
           <tbody>
@@ -650,7 +655,7 @@ function WeekBlock({ week, rows, weekTotal }: {
               <th className="border-b border-r border-slate-200 px-2 py-1 text-right">Cancelled</th>
               <th className="border-b border-r border-slate-200 px-2 py-1 text-right">%</th>
               <th className="border-b border-r border-slate-200 px-2 py-1 text-right">Total</th>
-              <th className="border-b border-slate-200 px-2 py-1 text-right" title="Poz's sign-off on each sale's Call QA report">Files</th>
+              <th className="border-b border-slate-200 px-2 py-1 text-right" title="Poz's sign-off on each sale's Call QA report, and her final sales check on submitted sales">Files</th>
             </tr>
           </thead>
           <tbody>
@@ -690,6 +695,7 @@ function emptyRow(week: number): BizWeekRow {
     week, paid: 0, on_risk_nyp: 0, in_processing: 0, not_yet_submitted: 0, cancelled: 0, total: 0,
     paid_n: 0, on_risk_nyp_n: 0, in_processing_n: 0, not_yet_submitted_n: 0, cancelled_n: 0, total_n: 0,
     files_checked: 0, files_failed: 0, files_unchecked: 0,
+    final_due: 0, final_done: 0,
   };
 }
 
@@ -705,6 +711,7 @@ function averageOf(row: BizWeekRow, div: number): BizWeekRow {
     in_processing_n: row.in_processing_n / d, not_yet_submitted_n: row.not_yet_submitted_n / d,
     cancelled_n: row.cancelled_n / d, total_n: row.total_n / d,
     files_checked: row.files_checked / d, files_failed: row.files_failed / d, files_unchecked: row.files_unchecked / d,
+    final_due: row.final_due / d, final_done: row.final_done / d,
   };
 }
 
@@ -786,6 +793,13 @@ function Row({ row, label, kind }: {
             <div className={row.files_failed > 0 ? "font-semibold text-red-500" : "text-slate-400"}>{row.files_failed} failed</div>
             <div className="text-slate-400">{row.files_unchecked} not checked</div>
           </>
+        )}
+        {/* Final Sales Check (Poz, 18 Dec 2026): her last sign-off, out of the submitted sales due one. */}
+        {!isAvg && row.final_due > 0 && (
+          <div className={`mt-0.5 border-t border-slate-200 pt-0.5 ${row.final_done === row.final_due ? "text-emerald-700" : "text-sky-800"}`}
+            title="Final sales checks signed off by Poz, out of the submitted sales due one (from week 51 2026)">
+            Final check {row.final_done} of {row.final_due}
+          </div>
         )}
       </td>
     </tr>
