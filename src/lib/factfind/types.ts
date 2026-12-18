@@ -39,7 +39,8 @@ export type Block =
   /** A table with fixed lines. Stored as "<key>.<row>.<column>". */
   | { type: "grid"; key: string; title: string; rows: { key: string; label: string }[]; columns: Field[]; must?: (d: Data, row: string) => boolean; mustLabel?: string }
   | { type: "total"; key: string; label: string; of: (d: Data) => number | null; note?: string }
-  | { type: "policies" };
+  /** comparison: the 17 Dec 2026 paper's comparison tick, provider and reason why, above the extra boxes. */
+  | { type: "policies"; comparison?: boolean };
 
 export interface Section {
   key: string;
@@ -77,7 +78,9 @@ export interface Policy {
   premiums?: string;
   why_reviewable?: string;
   trust_note?: string;
-  /** Concert Hub's "Reasons Why - Provider" (24 Nov 2026). Not on the paper sheet. */
+  /** "Comparison made / completed & discussed with client" (paper sheet, 17 Dec 2026). */
+  comparison?: string;
+  /** Concert Hub's "Reasons Why - Provider" (24 Nov 2026), on the paper sheet since 17 Dec 2026. */
   provider?: string;
   why_provider?: string[];
   why_provider_note?: string;

@@ -123,6 +123,7 @@ export function blockLines(b: Block, d: Data, forCheck = false): { label: string
         { label: `Policy ${i + 1}, additional benefits and why needed`, value: v(p.additional) },
         { label: `Policy ${i + 1}, premiums`, value: `${v(p.premiums)}${p.premiums === "Reviewable" ? `, because: ${v(p.why_reviewable)}` : ""}` },
         { label: `Policy ${i + 1}, trust`, value: v(p.trust_note) },
+        ...(b.comparison ? [{ label: `Policy ${i + 1}, comparison made, completed and discussed with client`, value: p.comparison === "Yes" ? "ticked" : "not ticked" }] : []),
         { label: `Policy ${i + 1}, provider`, value: v(p.provider) },
         { label: `Policy ${i + 1}, why this provider`, value: [p.why_provider?.join(", "), p.why_provider_note?.trim()].filter(Boolean).join(". ") || "(blank)" },
       ];
