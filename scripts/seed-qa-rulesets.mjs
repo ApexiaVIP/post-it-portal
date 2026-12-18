@@ -94,6 +94,10 @@ const VERSIONS = [
   // with tick boxes and a field for each figure, will or trust "already got / to be done", and in the needs table
   // "Health / Declined: YES / NO" where "Considered and discounted: reason" was. Still headed 20 Nov 2026.
   { doc: "factfind_sheet", from: "2026-12-10", title: "TopQuote Fact Find sheet (completed by the adviser on the call), reformatted with tick boxes, in use from 10 Dec 2026 (still headed 20 Nov 2026)", file: "factfind_sheet_2026-12-10.txt", source: "TopQuote_FactFind_Sheet_20.11.26_REFORMATTED.docx", sort: 4, applies: "all", datedBy: "fact_find" },
+  // Sent by James Evans on 18 Dec 2026 (Poz and Guy copied), dated 17 Dec, in use for fact finds from 18 Dec: the
+  // 10 Dec sheet with smoker "Yes / No" and the year they stopped, and on Policy 1 "Comparison made / completed &
+  // discussed with client", the provider and the reason why this provider. Still goes with the 20 Nov call guide.
+  { doc: "factfind_sheet", from: "2026-12-18", title: "TopQuote Fact Find sheet (completed by the adviser on the call), issued 17 Dec 2026, in use from 18 Dec 2026", file: "factfind_sheet_2026-12-18.txt", source: "TopQuote_FactFind_Sheet_17.12.26.docx", sort: 4, applies: "all", datedBy: "fact_find" },
 
   // The advice check only (Guy, 22 Nov 2026).
   { doc: "advice_framework", from: "2026-05-11", title: "Openwork ICOB Suitable Advice Framework v55 (11 May 2026)", file: "advice_framework_2026-05-11.txt", source: "ICOB Suitable Advice Framework v55 11.05.26.pdf", sort: 5, applies: "advice_check", datedBy: "fact_find" },

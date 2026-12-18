@@ -124,7 +124,7 @@ function Terms({ t, label, flag, onChange }: { t: PolicyTerms; label: string; fl
   );
 }
 
-function Policies({ data, set, flag }: { data: Data; set: Set; flag: boolean }) {
+function Policies({ data, set, flag, comparison }: { data: Data; set: Set; flag: boolean; comparison: boolean }) {
   const ps = policiesOf(data);
   const put = (n: number, p: Policy) => set("policies", ps.map((x, i) => (i === n ? p : x)));
   return (
@@ -135,6 +135,26 @@ function Policies({ data, set, flag }: { data: Data; set: Set; flag: boolean }) 
           <div>
             <p className="text-xs font-semibold text-slate-700">{label}</p>
             <Control id={k} field={{ label, input: { kind: "long", rows: 3 } }} value={p[k]} due={key && due(p[k])} onChange={(_, v) => put(n, { ...p, [k]: v })} />
+          </div>
+        );
+        // The 17 Dec 2026 paper has the comparison tick, provider and reason why once, on Policy 1.
+        const onPaper = comparison && n === 0;
+        const providerName = (
+          <div>
+            <p className="text-xs font-semibold text-slate-700">Provider</p>
+            <Control id="provider" field={{ label: "Provider", input: { kind: "text" } }} value={p.provider} due={due(p.provider)} onChange={(_, v) => put(n, { ...p, provider: v as string })} />
+          </div>
+        );
+        const providerNote = (label: string) => (
+          <div>
+            <p className="text-xs font-semibold text-slate-700">{label}</p>
+            <Control id="why_provider_note" field={{ label, input: { kind: "text" } }} value={p.why_provider_note} due={false} onChange={(_, v) => put(n, { ...p, why_provider_note: v as string })} />
+          </div>
+        );
+        const providerTicks = (
+          <div>
+            <p className="text-xs font-semibold text-slate-700">Why this provider (Concert Hub&apos;s reasons, tick any that apply)</p>
+            <Control id="why_provider" field={{ label: "Why this provider", input: { kind: "many", options: PROVIDER_REASONS.map((r) => PROVIDER_REASON_LABEL[r]) } }} value={p.why_provider} due={due(p.why_provider)} onChange={(_, v) => put(n, { ...p, why_provider: v as string[] })} />
           </div>
         );
         return (
@@ -166,6 +186,18 @@ function Policies({ data, set, flag }: { data: Data; set: Set; flag: boolean }) 
                 <Control id="premiums" field={{ label: "Premiums", input: { kind: "one", options: ["Guaranteed", "Reviewable"] } }} value={p.premiums} due={false} onChange={(_, v) => put(n, { ...p, premiums: v as string })} />
               </div>
               {p.premiums === "Reviewable" && why("why_reviewable", "If reviewable, why?", false)}
+              {onPaper && (
+                <>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" className="mt-0.5" checked={p.comparison === "Yes"} onChange={(e) => put(n, { ...p, comparison: e.target.checked ? "Yes" : undefined })} />
+                    <span>Comparison made / completed &amp; discussed with client</span>
+                  </label>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {providerName}
+                    {providerNote("Reason why (this provider)")}
+                  </div>
+                </>
+              )}
               <p className="border-t border-slate-200 pt-3 text-xs font-bold uppercase tracking-wide text-slate-500">Not on the paper sheet: for Concert Hub</p>
               {p.who !== "joint" && (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -178,20 +210,15 @@ function Policies({ data, set, flag }: { data: Data; set: Set; flag: boolean }) 
                 </div>
               )}
               {why("trust_note", "Trust: anything to note (joint life considered, who it would go to, why declined)", false)}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <p className="text-xs font-semibold text-slate-700">Provider</p>
-                  <Control id="provider" field={{ label: "Provider", input: { kind: "text" } }} value={p.provider} due={due(p.provider)} onChange={(_, v) => put(n, { ...p, provider: v as string })} />
-                </div>
-                <div>
-                  <p className="text-xs font-semibold text-slate-700">Anything to add about why (needed for Other)</p>
-                  <Control id="why_provider_note" field={{ label: "Anything to add about why this provider", input: { kind: "text" } }} value={p.why_provider_note} due={false} onChange={(_, v) => put(n, { ...p, why_provider_note: v as string })} />
-                </div>
-              </div>
-              <div>
-                <p className="text-xs font-semibold text-slate-700">Why this provider (Concert Hub&apos;s reasons, tick any that apply)</p>
-                <Control id="why_provider" field={{ label: "Why this provider", input: { kind: "many", options: PROVIDER_REASONS.map((r) => PROVIDER_REASON_LABEL[r]) } }} value={p.why_provider} due={due(p.why_provider)} onChange={(_, v) => put(n, { ...p, why_provider: v as string[] })} />
-              </div>
+              {onPaper ? providerTicks : (
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {providerName}
+                    {providerNote("Anything to add about why (needed for Other)")}
+                  </div>
+                  {providerTicks}
+                </>
+              )}
             </div>
           </div>
         );
@@ -290,7 +317,7 @@ function BlockView({ b, data, set, due }: { b: Block; data: Data; set: Set; due:
         </p>
       );
     }
-    case "policies": return <Policies data={data} set={set} flag={Array.from(due).some((k) => k.startsWith("policy."))} />;
+    case "policies": return <Policies data={data} set={set} flag={Array.from(due).some((k) => k.startsWith("policy."))} comparison={!!b.comparison} />;
   }
 }
 
