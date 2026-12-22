@@ -6,7 +6,7 @@ import {
   canUploadEbah, canNotifyCam,
   getEditableAdviserId,
   canViewTrackerMI, canViewAnalyticsMI, canViewConfirmationsMI, canViewCallCentreMI,
-  canUseCallQA, canUseAdviceCheck, canUseNotesCheck, canViewSalesRecon, canEditSalesRecon,
+  canUseCallQA, canUseAdviceCheck, canUseNotesCheck, canUseClientEmails, canViewSalesRecon, canEditSalesRecon,
 } from "@/lib/auth";
 import { sql } from "@vercel/postgres";
 
@@ -67,6 +67,8 @@ export async function GET() {
     canAdviceCheck:    canUseAdviceCheck(session.username),
     // Concert Hub notes check (Jimmy and Poz, 11 Dec 2026).
     canNotesCheck:     canUseNotesCheck(session.username),
+    // Guy's client emails, in test (22 Dec 2026).
+    canClientEmails:   canUseClientEmails(session.username),
     // Sales Booked Reconciliation (Poz, 10 Dec 2026).
     canRecon:          canViewSalesRecon(session.username),
     canEditRecon:      canEditSalesRecon(session.username),

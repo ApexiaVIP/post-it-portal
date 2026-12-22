@@ -129,6 +129,16 @@ Jimmy and Poz, 11 Dec 2026. Openwork's reviewers read the notes on Concert Hub w
 
 Every active seller has it (`NOTES_CHECK_USERNAMES`, default tan, hayder; Ben and Gurdaht are always on) and sees only their own; Call QA users (Jimmy, Poz, Guy) see everyone's. The table is in migration 0040 (`notes_checks`); until it is run the page says the check isn't switched on.
 
+## Client emails (/client-emails, menu "Client emails")
+
+Guy, 22 Dec 2026. Two emails to the client in his wording and layout (`src/lib/client-emails/templates.ts`): one after the Fact Find that confirms the next call and carries the five terms of business documents, and one on the day of the sale. The post-sale form can start from an advice check, which fills in each policy.
+
+- **Test only.** A test goes to whoever is signed in (Guy, or Poz and Jimmy) and nothing typed is saved. The route has no way to email a client; that waits for Guy to sign off the wording and send the five PDFs.
+- Guy, Poz and Jimmy have it. `CLIENT_EMAILS_USERNAMES` opens it to the sellers.
+- **30 days to cancel** counts from when the client gets their policy documents, as in Guy's call scripts. His draft said from the policy start.
+- Dates left blank read "Once [insurer] accepts your application". The trust box only shows when a policy is going into trust.
+- Poz's welcome email (RECI, On Risk NYP) is separate: it goes when the cover starts.
+
 ## Writing the reply
 
 - Short and plain. Say what was done, link to it, and say what's still open.

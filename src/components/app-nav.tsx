@@ -28,6 +28,8 @@ const CLAWBACK_LINK = { href: "/reci/clawback", label: "Clawback" };
 const ADVICE_LINK = { href: "/advice-check", label: "Advice check" };
 // Shown when /api/me reports canNotesCheck (every seller, Guy, Poz, Jimmy). Jimmy and Poz, 11 Dec 2026.
 const NOTES_LINK = { href: "/notes-check", label: "Notes check" };
+// Shown when /api/me reports canClientEmails (Guy, Poz, Jimmy while in test). Guy, 22 Dec 2026.
+const CLIENT_EMAILS_LINK = { href: "/client-emails", label: "Client emails" };
 // Shown when /api/me reports canRecon (Tan, Hayder, Guy, admins).
 const RECON_LINK = { href: "/reci/reconciliation", label: "Sales Reconciliation" };
 
@@ -57,6 +59,7 @@ export default function AppNav() {
   const [canAdvice, setCanAdvice] = useState(false);
   const [canNotes, setCanNotes] = useState(false);
   const [canRecon, setCanRecon] = useState(false);
+  const [canClientEmails, setCanClientEmails] = useState(false);
 
   useEffect(() => {
     // Don't bother fetching on the login page.
@@ -64,13 +67,14 @@ export default function AppNav() {
     let alive = true;
     fetch("/api/me", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((j: { role?: Role; canClawback?: boolean; canAdviceCheck?: boolean; canNotesCheck?: boolean; canRecon?: boolean } | null) => {
+      .then((j: { role?: Role; canClawback?: boolean; canAdviceCheck?: boolean; canNotesCheck?: boolean; canRecon?: boolean; canClientEmails?: boolean } | null) => {
         if (!alive || !j) return;
         if (j.role) setRole(j.role);
         if (j.canClawback) setCanClawback(true);
         if (j.canAdviceCheck) setCanAdvice(true);
         if (j.canNotesCheck) setCanNotes(true);
         if (j.canRecon) setCanRecon(true);
+        if (j.canClientEmails) setCanClientEmails(true);
       })
       .catch(() => { /* ignore */ });
     return () => { alive = false; };
@@ -181,6 +185,22 @@ export default function AppNav() {
               }`}
             >
               {NOTES_LINK.label}
+            </Link>
+          );
+        })()}
+        {canClientEmails && (() => {
+          const active = isActive(pathname, CLIENT_EMAILS_LINK.href);
+          return (
+            <Link
+              href={CLIENT_EMAILS_LINK.href}
+              aria-current={active ? "page" : undefined}
+              className={`rounded px-3 py-1.5 text-sm font-medium transition-colors ${
+                active
+                  ? "bg-teal-700 text-white"
+                  : "text-teal-800 hover:bg-teal-50"
+              }`}
+            >
+              {CLIENT_EMAILS_LINK.label}
             </Link>
           );
         })()}

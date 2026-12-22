@@ -26,6 +26,8 @@ export const config = {
     "/notes-check/:path*",
     "/api/notes-check",
     "/api/notes-check/:path*",
+    "/client-emails",
+    "/api/client-emails",
   ],
 };
 

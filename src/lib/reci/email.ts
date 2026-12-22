@@ -1149,6 +1149,8 @@ export async function sendWelcomeEmail(i: {
   html: string;
   text: string;
   label: string;
+  /** Guy's client emails say "reply to this email", meaning the adviser. */
+  replyTo?: string;
 }): Promise<{ sent: boolean; reason?: string }> {
   const transporter = getTransporter();
   if (!transporter) {
@@ -1156,7 +1158,7 @@ export async function sendWelcomeEmail(i: {
     return { sent: false, reason: "no SMTP credentials" };
   }
   const addr = process.env.SMTP_USER || process.env.GMAIL_USER || "";
-  const replyTo = (process.env.WELCOME_REPLY_TO || "hello@topquote.uk.com").trim();
+  const replyTo = (i.replyTo || process.env.WELCOME_REPLY_TO || "hello@topquote.uk.com").trim();
   try {
     const info = await transporter.sendMail({
       from: `"TopQuote" <${addr}>`,
@@ -1178,6 +1180,11 @@ export async function sendWelcomeEmail(i: {
 /** Test mode recipients for the welcome email: management (Poz + Jimmy). */
 export function welcomeTestRecipients(): string[] {
   return managementCc();
+}
+
+/** Tests of Guy's client emails go to whoever is signed in: Guy, or management (Poz + Jimmy). */
+export function clientEmailTestRecipients(username: string): string[] {
+  return username === "guy" ? [guyEmail() ?? "guycodling@topquote.uk.com"] : managementCc();
 }
 
 /**
