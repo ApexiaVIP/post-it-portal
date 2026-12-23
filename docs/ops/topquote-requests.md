@@ -131,13 +131,22 @@ Every active seller has it (`NOTES_CHECK_USERNAMES`, default tan, hayder; Ben an
 
 ## Client emails (/client-emails, menu "Client emails")
 
-Guy, 22 Dec 2026. Two emails to the client in his wording and layout (`src/lib/client-emails/templates.ts`): one after the Fact Find that confirms the next call and carries the five terms of business documents, and one on the day of the sale. The post-sale form can start from an advice check, which fills in each policy.
+Guy, 22 Dec 2026; approved wording, pick lists and documents from James Evans, 23 Dec 2026. Four emails: one of three after the first call (one call, two calls, no call booked), each with the five terms of business PDFs, then the post-sale email on the day of the sale.
 
-- **Test only.** A test goes to whoever is signed in (Guy, or Poz and Jimmy) and nothing typed is saved. The route has no way to email a client; that waits for Guy to sign off the wording and send the five PDFs.
-- Guy, Poz and Jimmy have it. `CLIENT_EMAILS_USERNAMES` opens it to the sellers.
-- **30 days to cancel** counts from when the client gets their policy documents, as in Guy's call scripts. His draft said from the policy start.
-- Dates left blank read "Once [insurer] accepts your application". The trust box only shows when a policy is going into trust.
-- Poz's welcome email (RECI, On Risk NYP) is separate: it goes when the cover starts.
+- **Wording and layout** are in `src/lib/client-emails/templates.ts`. Approved word for word, so don't change them without Guy's or James's say-so.
+- **Pick lists, call days and sellers' phone numbers** are in `src/lib/client-emails/lists.ts`. Bank holidays run to the end of 2027 and need 2028 adding before then.
+- **The PDFs** are in `assets/client-emails`. To replace one, swap the file and keep its name.
+- **Post-sale policies** come from an advice check or are typed in. Sale records don't hold the amount, the term or the dates. "Checking existing cover" is left off the post-sale reasons because that email says "today you put that in place".
+- **In test**, an email goes to whoever is signed in and nothing is saved. Guy, Poz and Jimmy see every seller's; `CLIENT_EMAILS_USERNAMES` opens it to the sellers, who each see and send only their own.
+
+To send to clients, all of these, in this order:
+
+1. Guy and James have answered what's still open, including whether Openwork needs to approve the wording.
+2. Run migration `0042_client_emails.sql`. Every client email is recorded there before it goes: who, when, to which address, the wording and the documents.
+3. Set `CLIENT_SMTP_HOST`, `CLIENT_SMTP_USER`, `CLIENT_SMTP_PASSWORD` and `CLIENT_SMTP_FROM` to a mail service in the UK. The portal's own mailbox is hosted in the US and client details have to stay in the UK, so sending to clients can't use it.
+4. Set `CLIENT_EMAILS_USERNAMES=tan,hayder,gurdaht,ben`, then `CLIENT_EMAILS_LIVE=true`.
+
+Poz's welcome email (RECI, On Risk NYP) is separate: it goes when the cover starts.
 
 ## Writing the reply
 

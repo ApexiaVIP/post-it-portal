@@ -1139,6 +1139,29 @@ export async function sendJourneyClientEmail(i: {
 }
 
 /**
+ * The mailbox Guy's client emails go to clients from. Kept apart from the
+ * portal mailbox above, which is hosted in the US: client details have to
+ * stay in the UK, so without these four settings nothing can go to a client.
+ */
+function clientMailbox(): { transporter: nodemailer.Transporter; from: string } | null {
+  const [host, user, pass, from] = ["CLIENT_SMTP_HOST", "CLIENT_SMTP_USER", "CLIENT_SMTP_PASSWORD", "CLIENT_SMTP_FROM"]
+    .map((k) => (process.env[k] || "").trim());
+  if (!host || !user || !pass || !from) return null;
+  return {
+    from,
+    transporter: nodemailer.createTransport({
+      host, port: 465, secure: true, auth: { user, pass },
+      connectionTimeout: 10_000, socketTimeout: 20_000, greetingTimeout: 5_000,
+    }),
+  };
+}
+
+/** Client emails reach clients only with the switch on and the UK mailbox set up. */
+export function clientEmailsLive(): boolean {
+  return (process.env.CLIENT_EMAILS_LIVE || "").trim().toLowerCase() === "true" && clientMailbox() !== null;
+}
+
+/**
  * Welcome / thank-you email to a client (Poz, 28 Sep 2026). Sent as
  * "TopQuote" from the portal mailbox, with replies going to the shared
  * customer inbox rather than the data@ sending address.
@@ -1151,14 +1174,19 @@ export async function sendWelcomeEmail(i: {
   label: string;
   /** Guy's client emails say "reply to this email", meaning the adviser. */
   replyTo?: string;
+  attachments?: { filename: string; content: Buffer }[];
+  /** Guy's client emails, live: send from the UK mailbox and keep the address out of the logs. */
+  toClient?: boolean;
 }): Promise<{ sent: boolean; reason?: string }> {
-  const transporter = getTransporter();
+  const box = i.toClient ? clientMailbox() : null;
+  const transporter = i.toClient ? box?.transporter : getTransporter();
   if (!transporter) {
     console.error(`[reci-email:${i.label}] no SMTP creds; aborting`);
     return { sent: false, reason: "no SMTP credentials" };
   }
-  const addr = process.env.SMTP_USER || process.env.GMAIL_USER || "";
+  const addr = box?.from ?? (process.env.SMTP_USER || process.env.GMAIL_USER || "");
   const replyTo = (i.replyTo || process.env.WELCOME_REPLY_TO || "hello@topquote.uk.com").trim();
+  const loggedTo = i.toClient ? "client" : i.to;
   try {
     const info = await transporter.sendMail({
       from: `"TopQuote" <${addr}>`,
@@ -1167,12 +1195,14 @@ export async function sendWelcomeEmail(i: {
       subject: i.subject,
       text: i.text,
       html: i.html,
+      attachments: i.attachments,
     });
-    console.error(`[reci-email:${i.label}] sent`, { to: i.to, messageId: info.messageId, rejected: info.rejected });
+    console.error(`[reci-email:${i.label}] sent`, { to: loggedTo, messageId: info.messageId, rejected: info.rejected.length });
     return { sent: true };
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
-    console.error(`[reci-email:${i.label}] FAILED`, { reason, to: i.to });
+    const code = (e as { code?: string }).code ?? "unknown";
+    console.error(`[reci-email:${i.label}] FAILED`, { reason: i.toClient ? code : reason, to: loggedTo });
     return { sent: false, reason };
   }
 }
@@ -1182,8 +1212,9 @@ export function welcomeTestRecipients(): string[] {
   return managementCc();
 }
 
-/** Tests of Guy's client emails go to whoever is signed in: Guy, or management (Poz + Jimmy). */
-export function clientEmailTestRecipients(username: string): string[] {
+/** Tests of Guy's client emails go to whoever is signed in: a seller, Guy, or management (Poz + Jimmy). */
+export function clientEmailTestRecipients(username: string, sellerEmail: string | null): string[] {
+  if (sellerEmail) return [sellerEmail];
   return username === "guy" ? [guyEmail() ?? "guycodling@topquote.uk.com"] : managementCc();
 }
 

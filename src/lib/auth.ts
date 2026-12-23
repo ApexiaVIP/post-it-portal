@@ -432,15 +432,16 @@ function isNotesCheckPath(pathname: string): boolean {
   return pathname === "/notes-check" || pathname.startsWith("/notes-check/") || pathname.startsWith("/api/notes-check");
 }
 
-// Guy's pre-call and post-sale client emails (22 Dec 2026). Guy, Poz and
-// Jimmy only until Guy has signed the wording off; CLIENT_EMAILS_USERNAMES
-// then opens it to the sellers.
+// Guy's client emails (22 Dec 2026). Guy, Poz and Jimmy see every seller's.
+// CLIENT_EMAILS_USERNAMES opens the page to the sellers, who each see only
+// their own (see the route).
 const CLIENT_EMAILS_USERNAMES = parseList(process.env.CLIENT_EMAILS_USERNAMES);
 
+export function seesAllClientEmails(username: string | null | undefined): boolean {
+  return !!username && CALL_QA_USERNAMES.includes(username.toLowerCase());
+}
 export function canUseClientEmails(username: string | null | undefined): username is string {
-  if (!username) return false;
-  const u = username.toLowerCase();
-  return CALL_QA_USERNAMES.includes(u) || CLIENT_EMAILS_USERNAMES.includes(u);
+  return !!username && (seesAllClientEmails(username) || CLIENT_EMAILS_USERNAMES.includes(username.toLowerCase()));
 }
 function isClientEmailsPath(pathname: string): boolean {
   return pathname === "/client-emails" || pathname === "/api/client-emails";

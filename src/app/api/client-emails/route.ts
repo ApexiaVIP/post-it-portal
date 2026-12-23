@@ -1,120 +1,188 @@
 /**
- * Guy's pre-call and post-sale client emails (22 Dec 2026).
+ * Guy's four client emails (22 and 23 Dec 2026).
  *
- * GET            -> advisers, recent advice checks to start from, and where a test goes
+ * GET            -> sellers, recent advice checks to start from, what's been sent, and where a test goes
  * GET ?check=ID  -> what that advice check can fill in on the post-sale email
- * POST { kind: "pre_call" | "post_sale", action: "preview" | "test", adviser, input }
+ * GET ?sent=ID   -> the wording of an email that has been sent
+ * POST { kind, action: "preview" | "test" | "send", adviserId, input, ... }
+ *   test: goes to the person signed in, with the documents, and isn't saved
+ *   send: goes to the client. Needs clientEmail and sendKey, and `again` if
+ *         that address has already had this email
  *
- * Test only: an email goes to the person signed in and nowhere else, and
- * nothing typed here is saved. There is no way to email a client from this
- * route until Guy has signed the wording off.
+ * "send" is refused until clientEmailsLive() (see lib/reci/email). Sellers
+ * only ever see and send as themselves.
  */
 import { NextResponse } from "next/server";
 import { sql } from "@vercel/postgres";
-import { canUseClientEmails, getSession } from "@/lib/auth";
+import { canUseClientEmails, getSession, seesAllClientEmails } from "@/lib/auth";
 import { hasLeft } from "@/lib/leavers";
 import type { AdviceCheckResult } from "@/lib/advice/shared";
+import { attachmentsFor } from "@/lib/client-emails/documents";
+import { allowedReasons, isKind, SELLERS, ukToday, type Kind } from "@/lib/client-emails/lists";
 import { policiesFromCheck } from "@/lib/client-emails/prefill";
-import {
-  missingPostSale, missingPreCall, renderPostSale, renderPreCall, TOB_DOCUMENTS,
-  type Adviser, type PostSaleInput, type PreCallInput,
-} from "@/lib/client-emails/templates";
-import { clientEmailTestRecipients, sendWelcomeEmail } from "@/lib/reci/email";
+import { documentsFor, missingFrom, renderEmail, type Adviser, type EmailInput } from "@/lib/client-emails/templates";
+import { EMAIL_RE } from "@/lib/reci/welcome-fields";
+import { clientEmailsLive, clientEmailTestRecipients, sendWelcomeEmail } from "@/lib/reci/email";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const MAX_POLICIES = 8;
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-async function signedIn(): Promise<string | null> {
+interface Seller extends Adviser { id: number; email: string }
+interface User { username: string; sellers: Seller[]; ownId: number | null; testTo: string[] }
+
+/** Who is signed in, and the sellers they can send as: all of them, or just themselves. */
+async function signedIn(): Promise<User | null> {
   const session = await getSession();
-  return canUseClientEmails(session.username) ? session.username.toLowerCase() : null;
+  if (!canUseClientEmails(session.username)) return null;
+  const username = session.username.toLowerCase();
+  const r = await sql<{ id: number; username: string; name: string; email: string | null }>`
+    SELECT id, lower(username) AS username, COALESCE(NULLIF(full_name, ''), name) AS name, email
+      FROM advisers WHERE active AND username IS NOT NULL ORDER BY sort_order, id`;
+  const all = r.rows.flatMap((a) => {
+    const details = SELLERS[a.username];
+    return details && a.email && !hasLeft(a.username) ? [{ id: a.id, name: a.name, email: a.email, username: a.username, ...details }] : [];
+  });
+  const everyone = seesAllClientEmails(username);
+  const own = everyone ? null : all.find((a) => a.username === username) ?? null;
+  if (!everyone && !own) return null;
+  return {
+    username, ownId: own?.id ?? null, testTo: clientEmailTestRecipients(username, own?.email ?? null),
+    sellers: (own ? [own] : all).map(({ username: _, ...s }) => s),
+  };
 }
 const forbidden = () => NextResponse.json({ error: "forbidden" }, { status: 403 });
+const notFound = () => NextResponse.json({ error: "not found" }, { status: 404 });
+const refuse = (error: string, status = 400, extra: object = {}) => NextResponse.json({ error, ...extra }, { status });
 
 export async function GET(req: Request) {
-  const username = await signedIn();
-  if (!username) return forbidden();
+  const user = await signedIn();
+  if (!user) return forbidden();
+  const live = clientEmailsLive();
+  const query = new URL(req.url).searchParams;
 
-  const check = new URL(req.url).searchParams.get("check");
-  if (check !== null) {
-    const id = Number(check);
-    if (!Number.isInteger(id)) return NextResponse.json({ error: "not found" }, { status: 404 });
+  if (query.has("check")) {
+    const id = Number(query.get("check"));
+    if (!Number.isInteger(id)) return notFound();
     const r = await sql<{ client_label: string; adviser_id: number | null; result: AdviceCheckResult | null }>`
       SELECT client_label, adviser_id, result FROM advice_checks
-       WHERE id = ${id} AND status = 'done' AND deleted_at IS NULL`;
+       WHERE id = ${id} AND status = 'done' AND deleted_at IS NULL
+         AND (${user.ownId}::int IS NULL OR adviser_id = ${user.ownId})`;
     const c = r.rows[0];
-    if (!c) return NextResponse.json({ error: "not found" }, { status: 404 });
-    return NextResponse.json({ firstName: c.client_label, adviserId: c.adviser_id, policies: policiesFromCheck(c.result) });
+    return c ? NextResponse.json({ firstName: c.client_label, adviserId: c.adviser_id, policies: policiesFromCheck(c.result) }) : notFound();
+  }
+  if (query.has("sent")) {
+    const id = Number(query.get("sent"));
+    if (!live || !Number.isInteger(id)) return notFound();
+    const r = await sql<{ subject: string; body_text: string; documents: string[] }>`
+      SELECT subject, body_text, documents FROM client_emails
+       WHERE id = ${id} AND (${user.ownId}::int IS NULL OR adviser_id = ${user.ownId})`;
+    return r.rows[0] ? NextResponse.json(r.rows[0]) : notFound();
   }
 
-  const advisers = await sql<{ id: number; short: string; name: string }>`
-    SELECT id, name AS short, COALESCE(NULLIF(full_name, ''), name) AS name FROM advisers WHERE active ORDER BY sort_order, id`;
-  const checks = await sql<{ id: number; client_label: string; adviser_name: string | null; created_at: string }>`
+  const checks = await sql`
     SELECT k.id, k.client_label, a.name AS adviser_name, k.created_at::text AS created_at
       FROM advice_checks k LEFT JOIN advisers a ON a.id = k.adviser_id
      WHERE k.status = 'done' AND k.deleted_at IS NULL
        AND k.created_at > now() - interval '60 days'
+       AND (${user.ownId}::int IS NULL OR k.adviser_id = ${user.ownId})
        AND NOT EXISTS (SELECT 1 FROM advice_checks n WHERE n.previous_id = k.id AND n.deleted_at IS NULL)
      ORDER BY k.created_at DESC LIMIT 50`;
+  const sent = live ? await sql`
+    SELECT e.id, e.kind, e.first_name, e.client_email, e.reasons, e.adviser_id, a.name AS adviser_name, e.status, e.created_at::text AS created_at
+      FROM client_emails e JOIN advisers a ON a.id = e.adviser_id
+     WHERE e.created_at > now() - interval '90 days'
+       AND (${user.ownId}::int IS NULL OR e.adviser_id = ${user.ownId})
+     ORDER BY e.created_at DESC LIMIT 200` : null;
   return NextResponse.json({
-    advisers: advisers.rows.filter((a) => !hasLeft(a.short)).map(({ id, name }) => ({ id, name })),
-    checks: checks.rows,
-    testTo: clientEmailTestRecipients(username),
-    documents: TOB_DOCUMENTS.map((d) => d.title),
+    live, own: user.ownId !== null, sellers: user.sellers, checks: checks.rows, sent: sent?.rows ?? [], testTo: user.testTo,
   });
 }
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v : "").trim().slice(0, max);
 
-function readPreCall(b: Record<string, unknown>): PreCallInput {
-  return {
-    firstName: text(b.firstName, 60), whoFor: text(b.whoFor, 200),
-    callDate: text(b.callDate, 10), callTime: text(b.callTime, 5), clientPhone: text(b.clientPhone, 30),
-  };
-}
-function readPostSale(b: Record<string, unknown>): PostSaleInput {
+function readInput(b: Record<string, unknown>): EmailInput {
   const list = Array.isArray(b.policies) ? b.policies.slice(0, MAX_POLICIES) as Record<string, unknown>[] : [];
   return {
-    firstName: text(b.firstName, 60), whoFor: text(b.whoFor, 200), reason: text(b.reason, 400),
+    firstName: text(b.firstName, 60),
+    reasons: Array.isArray(b.reasons) ? b.reasons.map((r) => text(r, 200)) : [],
+    callDate: text(b.callDate, 10), callTime: text(b.callTime, 5), clientPhone: text(b.clientPhone, 30), ownWords: text(b.ownWords, 400),
     policies: list.map((p) => ({
-      cover: text(p?.cover, 120), insurer: text(p?.insurer, 60), amount: text(p?.amount, 60), whoFor: text(p?.whoFor, 200),
+      cover: text(p?.cover, 120), insurer: text(p?.insurer, 60), amount: text(p?.amount, 60), whoFor: text(p?.whoFor, 60),
       term: text(p?.term, 60), premium: text(p?.premium, 30), firstPayment: text(p?.firstPayment, 10), startDate: text(p?.startDate, 10),
-      trust: p?.trust === true,
     })),
-    beneficiary: text(b.beneficiary, 200), trustForm: b.trustForm === "sent" ? "sent" : "attached",
   };
 }
 
 export async function POST(req: Request) {
-  const username = await signedIn();
-  if (!username) return forbidden();
-  const body = (await req.json().catch(() => null)) as {
-    kind?: string; action?: string; adviser?: Record<string, unknown>; input?: Record<string, unknown>;
-  } | null;
-  if (body?.kind !== "pre_call" && body?.kind !== "post_sale") return NextResponse.json({ error: "Unknown email." }, { status: 400 });
+  const user = await signedIn();
+  if (!user) return forbidden();
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const kind = body?.kind;
+  if (!body || !isKind(kind)) return refuse("Unknown email.");
 
-  const a = await sql<{ short: string; name: string; email: string | null }>`
-    SELECT name AS short, COALESCE(NULLIF(full_name, ''), name) AS name, email FROM advisers
-     WHERE active AND id = ${Number(body.adviser?.id) || 0}`;
-  const seller = a.rows.find((x) => !hasLeft(x.short));
-  const adviser: Adviser = {
-    name: seller?.name ?? "", jobTitle: text(body.adviser?.jobTitle, 80), phone: text(body.adviser?.phone, 30),
-  };
-  const raw = body.input ?? {};
-  const pre = body.kind === "pre_call" ? readPreCall(raw) : null;
-  const post = pre ? null : readPostSale(raw);
-  const missing = pre ? missingPreCall(pre, adviser) : missingPostSale(post!, adviser);
-  if (missing.length) return NextResponse.json({ ok: true, missing, subject: null, html: null });
-  const mail = pre ? renderPreCall(pre, adviser) : renderPostSale(post!, adviser);
+  const seller = user.sellers.find((s) => s.id === Number(body.adviserId)) ?? null;
+  const input = readInput((body.input ?? {}) as Record<string, unknown>);
+  const missing = missingFrom(kind, input, seller, ukToday());
+  if (missing.length || !seller) {
+    return body.action === "test" || body.action === "send"
+      ? refuse(`Still needed: ${missing.join(", ")}.`)
+      : NextResponse.json({ missing, subject: null, html: null });
+  }
+  const mail = renderEmail(kind, input, seller);
 
-  if (body.action !== "test") return NextResponse.json({ ok: true, missing, subject: mail.subject, html: mail.html });
+  if (body.action === "test") {
+    if (user.testTo.length === 0) return refuse("There is no test address set up for you.", 500);
+    const r = await sendWelcomeEmail({
+      to: user.testTo, subject: `[TEST] ${mail.subject}`, html: mail.html, text: mail.text,
+      replyTo: seller.email, attachments: await attachmentsFor(kind), label: `client-${kind}-test`,
+    });
+    return r.sent ? NextResponse.json({ sentTo: user.testTo }) : refuse(`Email failed: ${r.reason}`, 502);
+  }
+  if (body.action === "send") return sendToClient(kind, body, input, seller, mail, user.username);
+  return NextResponse.json({ missing, subject: mail.subject, html: mail.html });
+}
 
-  const to = clientEmailTestRecipients(username);
-  if (to.length === 0) return NextResponse.json({ error: "There is no test address set up for you." }, { status: 500 });
-  const sent = await sendWelcomeEmail({
-    to, subject: `[TEST] ${mail.subject}`, html: mail.html, text: mail.text,
-    replyTo: seller?.email ?? undefined, label: `client-${body.kind}-test`,
+async function sendToClient(
+  kind: Kind, body: Record<string, unknown>, input: EmailInput, seller: Seller, mail: ReturnType<typeof renderEmail>, username: string,
+) {
+  if (!clientEmailsLive()) return refuse("Client emails are still in test, so nothing can go to a client yet.", 403);
+  const to = text(body.clientEmail, 200).toLowerCase();
+  if (!EMAIL_RE.test(to) || /[,;<>"]/.test(to)) return refuse("Check the client's email address.");
+  const sendKey = text(body.sendKey, 36);
+  if (!UUID_RE.test(sendKey)) return refuse("Refresh the page and try again.");
+
+  if (body.again !== true) {
+    const before = await sql<{ at: string }>`
+      SELECT created_at::text AS at FROM client_emails
+       WHERE lower(client_email) = ${to} AND kind = ${kind} AND status <> 'failed' AND send_key <> ${sendKey}::uuid
+       ORDER BY created_at DESC LIMIT 1`;
+    if (before.rows[0]) return refuse("This address has already had this email.", 409, { sentBefore: before.rows[0].at });
+  }
+
+  const attachments = await attachmentsFor(kind);
+  const checkId = kind === "post_sale" && Number.isInteger(body.checkId) ? Number(body.checkId) : null;
+  // Recorded before it goes, so nothing can be sent without a record of it.
+  const row = await sql.query<{ id: number }>(
+    `INSERT INTO client_emails (send_key, kind, adviser_id, first_name, client_email, reasons, subject, body_text, documents, advice_check_id, sent_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, (SELECT id FROM advice_checks WHERE id = $10 AND adviser_id = $3), $11)
+     ON CONFLICT (send_key) DO NOTHING RETURNING id`,
+    [sendKey, kind, seller.id, input.firstName, to, kind === "two_calls" || kind === "post_sale" ? allowedReasons(kind, input.reasons) : [],
+      mail.subject, mail.text, documentsFor(kind), checkId, username],
+  );
+  const id = row.rows[0]?.id;
+  if (!id) return refuse("This one has already been sent. Refresh the page to see it.", 409);
+
+  const r = await sendWelcomeEmail({
+    to: [to], subject: mail.subject, html: mail.html, text: mail.text,
+    replyTo: seller.email, attachments, label: `client-${kind}-${id}`, toClient: true,
   });
-  if (!sent.sent) return NextResponse.json({ error: `Email failed: ${sent.reason}` }, { status: 502 });
-  return NextResponse.json({ ok: true, sentTo: to });
+  if (!r.sent) {
+    await sql`UPDATE client_emails SET status = 'failed', error = ${(r.reason ?? "").slice(0, 500)} WHERE id = ${id}`;
+    return refuse("The email wasn't confirmed as sent. Check the address and try again.", 502);
+  }
+  await sql`UPDATE client_emails SET status = 'sent', sent_at = now() WHERE id = ${id}`;
+  return NextResponse.json({ sentTo: [to] });
 }

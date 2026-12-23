@@ -28,7 +28,7 @@ const CLAWBACK_LINK = { href: "/reci/clawback", label: "Clawback" };
 const ADVICE_LINK = { href: "/advice-check", label: "Advice check" };
 // Shown when /api/me reports canNotesCheck (every seller, Guy, Poz, Jimmy). Jimmy and Poz, 11 Dec 2026.
 const NOTES_LINK = { href: "/notes-check", label: "Notes check" };
-// Shown when /api/me reports canClientEmails (Guy, Poz, Jimmy while in test). Guy, 22 Dec 2026.
+// Shown when /api/me reports canClientEmails (Guy, Poz, Jimmy, and the sellers once it's opened to them). Guy, 22 Dec 2026.
 const CLIENT_EMAILS_LINK = { href: "/client-emails", label: "Client emails" };
 // Shown when /api/me reports canRecon (Tan, Hayder, Guy, admins).
 const RECON_LINK = { href: "/reci/reconciliation", label: "Sales Reconciliation" };

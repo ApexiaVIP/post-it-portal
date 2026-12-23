@@ -17,7 +17,6 @@ export function policiesFromCheck(r: AdviceCheckResult | null | undefined): Sold
       amount: x.sum_assured.trim(),
       term: x.term.trim() || (/whole of life/i.test(x.product) ? "Whole of life" : ""),
       premium: x.premium.trim(),
-      trust: /^yes\b/i.test(h?.trust ?? ""),
     };
   });
 }
