@@ -1,24 +1,27 @@
 "use client";
 
 /**
- * TopQuote's nine client emails (Guy and James Evans, 22 and 23 Dec 2026):
+ * TopQuote's ten client emails (Guy and James Evans, 22 and 23 Dec 2026):
  * after the first call, on the day of the sale, and when an insurer decides
- * on a referred application. Pick the cover and the email, fill in the form,
+ * on a referred application. Tick the cover, pick the email, fill in the form,
  * see exactly what the client would see, then send. While it's in test, an
  * email only ever goes to the person signed in and nothing is saved.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  allowedReasons, CALL_TIMES, COVER_TYPES, emailLabel, EMAILS, kindFits, reasonGroups, stageOf, STAGES, usesReason, WHO_FOR, type CoverType, type Kind,
+  CALL_TIMES, emailLabel, EMAILS, kindFits, POSTPONED_FOR, PRODUCTS, reasonGroups, stageOf, STAGES, usesReason, WHO_FOR, type Kind, type Product,
 } from "@/lib/client-emails/lists";
-import { clockTime, documentsFor, EMPTY_INPUT, EMPTY_POLICY, policiesFor, POLICY_FIELDS, type EmailInput, type SoldPolicy } from "@/lib/client-emails/templates";
+import { formatLongDate } from "@/lib/reci/welcome-email";
+import type { Reminder } from "@/lib/client-emails/reminders";
+import { clockTime, documentsFor, EMPTY_INPUT, EMPTY_POLICY, policiesFor, POLICY_FIELDS, reasonsFor, type EmailInput, type SoldPolicy } from "@/lib/client-emails/templates";
 import { CallDatePicker } from "./call-date-picker";
 
 interface Sent {
   id: number; kind: Kind; first_name: string; client_email: string; reasons: string[]; adviser_id: number; adviser_name: string;
-  status: "sending" | "sent" | "failed"; created_at: string; cover_type: CoverType;
-  /** Only on 4B, so 5A, 5B and 5C can start from them. */
+  status: "sending" | "sent" | "failed"; created_at: string; products: Product[]; joint: boolean; childrens_ci: boolean;
+  /** Only on 4B, so 5A to 5D can start from them. */
   policies: SoldPolicy[];
+  reminder: Reminder | null;
 }
 interface Info {
   live: boolean;
@@ -34,6 +37,7 @@ interface Preview { missing: string[]; subject: string | null; html: string | nu
 const input = "mt-1 w-full rounded border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-1 focus:ring-teal-600";
 const primary = "rounded bg-teal-700 px-3.5 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50";
 const secondary = "rounded border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
+const checkbox = "h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600";
 const tab = (on: boolean) => `rounded px-3 py-1.5 text-sm font-medium disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-transparent ${on ? "bg-teal-700 text-white" : "text-slate-700 hover:bg-slate-100"}`;
 const shortDate = (s: string) => new Date(s).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" });
 const dateAndTime = (s: string) => new Date(s).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
@@ -52,10 +56,10 @@ const MAX_POLICIES = 8;
 const DATES = ["firstPayment", "startDate"];
 const POLICY_LABELS: Record<keyof SoldPolicy, string> = {
   cover: "Cover type", insurer: "Insurer", amount: "Amount", whoFor: "Who it's for", term: "Term", premium: "Premium a month",
-  firstPayment: "First payment", startDate: "Starts", newPremium: "New price (a month)", changes: "Changes to the cover",
+  firstPayment: "First payment", startDate: "Starts", newPremium: "New price (a month)", changes: "Changes to the cover", units: "Units", maxBenefit: "Maximum benefit",
 };
 function policyHint(kind: Kind, field: keyof SoldPolicy): string | undefined {
-  if (field === "amount" && kind === "metlife") return "In pounds, not units.";
+  if (field === "maxBenefit") return "In pounds, for any one accident or hospital stay.";
   if (field === "firstPayment" && kind === "sale_referred") return "Leave it blank if you don't know it yet.";
   if (field === "changes") return "Any exclusions or other changes, in plain words. Type None if there aren't any.";
 }
@@ -112,9 +116,10 @@ export default function ClientEmailsPage() {
   const set = (change: Partial<EmailInput>) => { setNote(null); setForm((x) => ({ ...x, ...change })); };
   const setPolicy = (n: number, change: Partial<SoldPolicy>) =>
     set(kind === "metlife" ? { metlife: { ...form.metlife, ...change } } : { policies: form.policies.map((p, i) => (i === n ? { ...p, ...change } : p)) });
-  function pickCover(coverType: CoverType) {
-    set({ coverType });
-    if (!kindFits(kind, coverType)) setKind(coverType === "metlife" ? "metlife" : "sale_accepted");
+  /** Changing the cover can rule out the email that's open, so move to the one that fits. */
+  function setCover(products: Product[], change: Partial<EmailInput> = {}) {
+    set({ ...change, products });
+    if (!kindFits(kind, products)) setKind(kind === "metlife" ? "sale_accepted" : "metlife");
   }
 
   function startAgain() {
@@ -126,16 +131,14 @@ export default function ClientEmailsPage() {
     if (!id) return;
     const r = await fetch(`/api/client-emails?check=${id}`, { cache: "no-store" }).catch(() => null);
     if (!r?.ok) { setErr("That advice check didn't load."); return; }
-    const j = (await r.json()) as Pick<EmailInput, "firstName" | "coverType" | "policies" | "metlife"> & { adviserId: number | null };
+    const j = (await r.json()) as Pick<EmailInput, "firstName" | "products" | "joint" | "policies" | "metlife"> & { adviserId: number | null };
     // The address is always cleared: one client's policies must never go to the last client's email.
     setClientEmail("");
-    // Clients who take a MetLife plan usually take something else too, so a seller on MetLife stays there.
-    const metlife = form.coverType === "metlife" && j.metlife.cover !== "";
-    set({
-      ...EMPTY_INPUT, firstName: j.firstName, policies: j.policies, metlife: j.metlife,
-      reasons: sameName(form.firstName, j.firstName) ? form.reasons : [],
+    const same = sameName(form.firstName, j.firstName);
+    setCover(j.products, {
+      ...EMPTY_INPUT, firstName: j.firstName, joint: j.joint, policies: j.policies, metlife: j.metlife,
+      ...(same ? { reasons: form.reasons, metlifeReasons: form.metlifeReasons, childrensCi: form.childrensCi } : {}),
     });
-    pickCover(metlife ? "metlife" : j.coverType);
     if (info?.sellers.some((s) => s.id === j.adviserId)) setSellerId(String(j.adviserId));
   }
   function fromEarlier(id: string) {
@@ -144,7 +147,8 @@ export default function ClientEmailsPage() {
     const same = sameName(form.firstName, e.first_name);
     if (!same) setCheckId("");
     set({
-      ...(same ? form : EMPTY_INPUT), firstName: e.first_name, reasons: e.reasons, coverType: e.cover_type,
+      ...(same ? form : EMPTY_INPUT), firstName: e.first_name, reasons: e.reasons,
+      products: e.products, joint: e.joint, childrensCi: e.childrens_ci,
       ...(e.policies.length ? { policies: e.policies } : {}),
     });
     setClientEmail(e.client_email); setSellerId(String(e.adviser_id));
@@ -178,6 +182,12 @@ export default function ClientEmailsPage() {
     } else setErr(body.error ?? "The email didn't send.");
     load();
   }
+  async function stopReminders(e: Sent) {
+    if (!window.confirm(`Stop reminders about ${e.first_name}, ${e.client_email}?`)) return;
+    const r = await fetch("/api/client-emails", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "stop-reminders", id: e.id }) }).catch(() => null);
+    if (!r?.ok) setErr("The reminders didn't stop. Refresh and try again.");
+    load();
+  }
   async function openSent(id: number) {
     const r = await fetch(`/api/client-emails?sent=${id}`, { cache: "no-store" }).catch(() => null);
     if (!r?.ok) { setErr("That email didn't load."); return; }
@@ -187,12 +197,17 @@ export default function ClientEmailsPage() {
   const email = EMAILS.find((e) => e.kind === kind)!;
   const afterSale = stageOf(kind) !== "Before the sale";
   const deciding = stageOf(kind) === "When the insurer decides";
-  const groups = reasonGroups(kind, form.coverType);
-  const reasons = allowedReasons(kind, form.coverType, form.reasons);
+  const groups = reasonGroups(kind, form);
+  const reasons = reasonsFor(kind, form);
+  const setReasons = (picked: (string | undefined)[]) => {
+    const list = picked.filter((r): r is string => !!r);
+    set(kind === "metlife" ? { metlifeReasons: list } : { reasons: list });
+  };
+  const reasonNotes = groups.filter((g) => g.note && g.reasons.some((r) => reasons.includes(r))).map((g) => g.note).join(" ");
   const policies = policiesFor(kind, form);
   const seller = info?.sellers.find((s) => s.id === Number(sellerId));
   const documents = documentsFor(kind);
-  // 4A and 4B start from an email 1 or 2 that hasn't had one yet; 5A, 5B and 5C from any 4B, as it may cover two insurers.
+  // 4A and 4B start from an email 1 or 2 that hasn't had one yet; 5A to 5D from any 4B, as it may cover two insurers.
   const sentOk = (info?.sent ?? []).filter((e) => e.status !== "failed");
   const earlier = deciding ? sentOk.filter((e) => e.kind === "sale_referred")
     : kind === "sale_accepted" || kind === "sale_referred"
@@ -215,15 +230,31 @@ export default function ClientEmailsPage() {
         </p>
       )}
 
-      <div role="group" aria-label="What cover is the client getting?" className="mt-4">
-        <p className="text-sm font-medium text-slate-700">What cover is the client getting?</p>
-        <div className="mt-1 inline-flex flex-wrap rounded border border-slate-300 bg-white p-0.5">
-          {COVER_TYPES.map((c) => (
-            <button key={c.type} type="button" aria-pressed={form.coverType === c.type} onClick={() => pickCover(c.type)} className={tab(form.coverType === c.type)}>{c.label}</button>
+      <fieldset className="mt-4">
+        <legend className="text-sm font-medium text-slate-700">What cover is it? Tick everything that applies.</legend>
+        <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-900">
+          {PRODUCTS.map((p) => (
+            <label key={p.type} className="inline-flex items-center gap-2">
+              <input type="checkbox" className={checkbox} checked={form.products.includes(p.type)}
+                onChange={(e) => setCover(e.target.checked ? [...form.products, p.type] : form.products.filter((x) => x !== p.type))} />
+              {p.label}
+            </label>
           ))}
         </div>
-        <p className="mt-1 text-xs text-slate-500">{COVER_TYPES.find((c) => c.type === form.coverType)!.about}</p>
-      </div>
+        {form.products.some((p) => p !== "metlife") && (
+          <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm text-slate-900">
+            <label className="inline-flex items-center gap-2">
+              <input type="checkbox" className={checkbox} checked={form.joint} onChange={(e) => set({ joint: e.target.checked })} />Joint policy
+            </label>
+            {form.products.includes("ci") && (
+              <label className="inline-flex items-center gap-2">
+                <input type="checkbox" className={checkbox} checked={form.childrensCi} onChange={(e) => set({ childrensCi: e.target.checked })} />Children&apos;s cover on the critical illness
+              </label>
+            )}
+          </div>
+        )}
+        <p className="mt-1.5 text-xs text-slate-500">Only the reasons and emails that fit can be picked.</p>
+      </fieldset>
 
       <div className="mt-4 flex flex-wrap gap-x-6 gap-y-3">
         {STAGES.map((stage) => (
@@ -231,10 +262,10 @@ export default function ClientEmailsPage() {
             <p className="text-xs font-medium text-slate-500">{stage}</p>
             <div className="mt-1 inline-flex flex-wrap rounded border border-slate-300 bg-white p-0.5">
               {EMAILS.filter((e) => e.stage === stage).map((e) => {
-                const fits = kindFits(e.kind, form.coverType);
+                const fits = kindFits(e.kind, form.products);
                 return (
                   <button key={e.kind} type="button" aria-pressed={kind === e.kind} disabled={!fits} onClick={() => { setNote(null); setKind(e.kind); }}
-                    title={fits ? undefined : e.kind === "metlife" ? "Only for MetLife plans" : "Not used for MetLife plans"} className={tab(kind === e.kind)}>
+                    title={fits ? undefined : e.kind === "metlife" ? "Tick MetLife to use this one" : "MetLife plans have their own email"} className={tab(kind === e.kind)}>
                     {e.tab}
                   </button>
                 );
@@ -275,15 +306,15 @@ export default function ClientEmailsPage() {
 
           {usesReason(kind) && (
             <>
-              <Field label="Reason">
-                <select className={input} value={reasons[0] ?? ""} onChange={(e) => set({ reasons: [e.target.value, reasons[1]].filter(Boolean) })}>
+              <Field label="Reason" hint={reasonNotes || (form.products.length === 0 ? "Tick the cover first to see the reasons that fit." : "It has to match the fact find and the Suitability Report.")}>
+                <select className={input} value={reasons[0] ?? ""} onChange={(e) => setReasons([e.target.value, reasons[1]])}>
                   <option value="">Choose</option>
                   {reasonOptions(reasons[1])}
                 </select>
               </Field>
               {reasons.length > 0 && (
                 <Field label="Second reason (optional)">
-                  <select className={input} value={reasons[1] ?? ""} onChange={(e) => set({ reasons: [reasons[0], e.target.value].filter(Boolean) })}>
+                  <select className={input} value={reasons[1] ?? ""} onChange={(e) => setReasons([reasons[0], e.target.value])}>
                     <option value="">None</option>
                     {reasonOptions(reasons[0])}
                   </select>
@@ -307,7 +338,7 @@ export default function ClientEmailsPage() {
             </>
           )}
 
-          {(kind === "sale_accepted" || kind === "sale_referred" || kind === "metlife") && (
+          {(kind === "sale_accepted" || kind === "sale_referred") && (
             <Field label="Why they did it, in their own words (optional)" hint="Only what the client actually said, word for word. Leave it blank and the email goes without it.">
               <textarea rows={3} maxLength={400} className={input} value={form.ownWords} onChange={(e) => set({ ownWords: e.target.value })} />
             </Field>
@@ -315,7 +346,7 @@ export default function ClientEmailsPage() {
           {POLICY_FIELDS[kind].length > 0 && policies.map((p, n) => (
             <fieldset key={n} className="rounded border border-slate-200 bg-slate-50 p-3">
               <legend className="px-1 text-sm font-semibold text-slate-800">
-                {policies.length > 1 ? `Policy ${n + 1}` : "Policy"}{kind === "decision_declined" && p.cover ? `: ${p.cover}` : ""}
+                {policies.length > 1 ? `Policy ${n + 1}` : "Policy"}{(kind === "decision_declined" || kind === "decision_postponed") && p.cover ? `: ${p.cover}` : ""}
               </legend>
               <div className="grid grid-cols-2 gap-3">
                 {POLICY_FIELDS[kind].map((f) => {
@@ -340,24 +371,26 @@ export default function ClientEmailsPage() {
             </fieldset>
           ))}
           {(kind === "sale_accepted" || kind === "sale_referred") && (
-            <p className="text-xs text-slate-500">If one policy is accepted and another is referred, send 4A with the accepted one and 4B with the other.</p>
+            <p className="text-xs text-slate-500">If one policy is accepted and another is referred, send 4A with the accepted one and 4B with the other, and only tick the cover that each one is about.</p>
           )}
-          {POLICY_FIELDS[kind].length > 0 && kind !== "metlife" && kind !== "decision_declined" && form.policies.length < MAX_POLICIES && (
+          {POLICY_FIELDS[kind].length > 0 && kind !== "metlife" && kind !== "decision_declined" && kind !== "decision_postponed" && form.policies.length < MAX_POLICIES && (
             <button type="button" className="text-sm font-medium text-teal-800 hover:underline" onClick={() => set({ policies: [...form.policies, EMPTY_POLICY] })}>Add another policy</button>
           )}
-          {kind === "decision_declined" && (
-            <>
-              <Field label="What did the insurer decide?">
-                <select className={input} value={form.decision} onChange={(e) => set({ decision: e.target.value as EmailInput["decision"] })}>
-                  <option value="">Choose</option>
-                  <option value="declined">Declined</option>
-                  <option value="postponed">Postponed</option>
-                </select>
-              </Field>
-              {form.decision === "postponed" && (
-                <Field label="Postponed for" hint="For example, 6 months."><input className={input} value={form.postponedFor} onChange={(e) => set({ postponedFor: e.target.value })} /></Field>
-              )}
-            </>
+          {kind === "metlife" && (
+            <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+              <input type="checkbox" className={checkbox} checked={form.metlifeChildCover} onChange={(e) => set({ metlifeChildCover: e.target.checked })} />They took MetLife&apos;s Child Cover add-on
+            </label>
+          )}
+          {kind === "decision_new_price" && (
+            <Field label="Offer ends"><input type="date" className={input} value={form.offerEnds} onChange={(e) => set({ offerEnds: e.target.value })} /></Field>
+          )}
+          {kind === "decision_postponed" && (
+            <Field label="Postponed for">
+              <select className={input} value={form.postponedFor} onChange={(e) => set({ postponedFor: e.target.value })}>
+                <option value="">Choose</option>
+                {Object.keys(POSTPONED_FOR).map((t) => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </Field>
           )}
 
           {!info?.own && (
@@ -416,7 +449,7 @@ export default function ClientEmailsPage() {
             <div className="mt-2 overflow-x-auto rounded border border-slate-200 bg-white">
               <table className="w-full text-left text-sm">
                 <thead className="bg-slate-50 text-slate-600">
-                  <tr>{["When", "Client", "Email", ...(info.own ? [] : ["Adviser"]), "Result", ""].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr>
+                  <tr>{["When", "Client", "Email", ...(info.own ? [] : ["Adviser"]), "Result", "Next reminder", ""].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr>
                 </thead>
                 <tbody>
                   {info.sent.map((e) => (
@@ -426,6 +459,9 @@ export default function ClientEmailsPage() {
                       <td className="px-3 py-2">{emailLabel(e.kind)}</td>
                       {!info.own && <td className="px-3 py-2">{e.adviser_name}</td>}
                       <td className={`px-3 py-2 ${e.status === "sent" ? "" : "font-medium text-red-700"}`}>{e.status === "sent" ? "Sent" : e.status === "failed" ? "Not sent" : "Not confirmed"}</td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        {e.reminder && <>{formatLongDate(e.reminder.on)}{e.reminder.to === "customer_services" && ", Customer Services"} <button type="button" className="ml-2 font-medium text-teal-800 hover:underline" onClick={() => stopReminders(e)}>Stop reminders</button></>}
+                      </td>
                       <td className="px-3 py-2 text-right"><button type="button" className="font-medium text-teal-800 hover:underline" onClick={() => openSent(e.id)}>View</button></td>
                     </tr>
                   ))}

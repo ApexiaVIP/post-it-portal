@@ -131,24 +131,25 @@ Every active seller has it (`NOTES_CHECK_USERNAMES`, default tan, hayder; Ben an
 
 ## Client emails (/client-emails, menu "Client emails")
 
-Guy, 22 Dec 2026; approved wording, pick lists and documents from James Evans, 23 Dec 2026. Nine emails:
+Guy, 22 Dec 2026; approved wording, pick lists and documents from James Evans, 23 Dec 2026 (his final set, 16:24). Ten emails:
 
 - **Before the sale:** 1 one call, 2 two calls or 3 no call booked, each with the five terms of business PDFs.
 - **After the sale:** 4A accepted straight away, 4B referred, or M for a MetLife accident plan.
-- **When the insurer decides on a referred case:** 5A accepted, 5B new price, 5C declined or postponed. The seller rings the client before sending 5B or 5C.
+- **When the insurer decides on a referred case:** 5A accepted, 5B new price, 5C declined, 5D postponed. The seller rings the client before sending 5B, 5C or 5D.
 
 How it's put together:
 
-- **Wording** is in `src/lib/client-emails/templates.ts`. Approved word for word, so don't change it without Guy's or James's say-so. The one difference from James's files is 4B's inbox line, which said the cover was in place. The look is in `layout.ts`, shared with Poz's welcome email.
-- **The cover picked at the top** decides what's on offer. MetLife only gets email M. The Later life reasons need whole of life. There's no inheritance tax reason because those clients go to a wealth adviser.
+- **Wording** is in `src/lib/client-emails/templates.ts`. Approved word for word, so don't change it without Guy's or James's say-so. The only wording that isn't his is for policies that start on different days, where 4A and 5A point at the dates in the tables. The look is in `layout.ts`, shared with Poz's welcome email.
+- **The cover ticked at the top** decides which reasons and emails fit. MetLife clients get 1, 2 or 3 like everyone else, then M for that plan. Its two accident reasons are only in M. Inheritance tax and leaving a legacy aren't reasons because they aren't permitted.
+- **Reminders** are in `src/lib/client-emails/reminders.ts` and go with the 11am weekday job, once client sending is on. After 4B the seller is told every week to chase the insurer, until a 5A to 5D goes to that client for that insurer. After 5B the seller is told 3 days before the offer ends. After 5D Poz and Jimmy are told when the postponement is up. "Stop reminders" is in the sent list. They name clients, so they use the UK mailbox too.
 - **Pick lists, call days and sellers' phone numbers** are in `src/lib/client-emails/lists.ts`. Bank holidays run to the end of 2027 and need 2028 adding before then.
 - **The PDFs** are in `assets/client-emails`. To replace one, swap the file and keep its name.
-- **Policies** come from an advice check or are typed in. Sale records don't hold the amount, the term or the dates. 5A, 5B and 5C can also start from the 4B that was sent. "Checking existing cover" is only on email 2 because the later emails say "today you put that in place".
+- **Policies** come from an advice check or are typed in. Sale records don't hold the amount, the term or the dates. 5A to 5D can also start from the 4B that was sent. "Checking existing cover" is only on email 2 because the later emails say "today you took out cover to help with that".
 - **In test**, an email goes to whoever is signed in and nothing is saved. Guy, Poz and Jimmy see every seller's; `CLIENT_EMAILS_USERNAMES` opens it to the sellers, who each see and send only their own.
 
 To send to clients, all of these, in this order:
 
-1. Guy and James have answered what's still open, including whether Openwork needs to approve the wording.
+1. Openwork has signed off the wording and James has confirmed it to us. Not confirmed as of 23 Dec 2026.
 2. Run migration `0042_client_emails.sql`. Every client email is recorded there before it goes: who, when, to which address, the wording and the documents.
 3. Set `CLIENT_SMTP_HOST`, `CLIENT_SMTP_USER`, `CLIENT_SMTP_PASSWORD` and `CLIENT_SMTP_FROM` to a mail service in the UK. The portal's own mailbox is hosted in the US and client details have to stay in the UK, so sending to clients can't use it.
 4. Set `CLIENT_EMAILS_USERNAMES=tan,hayder,gurdaht,ben`, then `CLIENT_EMAILS_LIVE=true`.

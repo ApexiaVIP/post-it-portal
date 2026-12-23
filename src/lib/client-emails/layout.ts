@@ -23,6 +23,10 @@ export function joinAnd(items: string[]): string {
   return items.length <= 1 ? items[0] ?? "" : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
+/** "Your policy", then "Your second policy", as on James's templates. */
+const NTH = ["", "second ", "third ", "fourth ", "fifth ", "sixth ", "seventh ", "eighth "];
+export const nth = (n: number, what: string) => `Your ${NTH[n] ?? ""}${what}`;
+
 /** Hosted on the portal (public/, outside the login) so email apps can fetch it. */
 function logoUrl(): string {
   const base = (process.env.PUBLIC_DASHBOARD_URL || "https://post-it-portal.vercel.app").replace(/\/$/, "");

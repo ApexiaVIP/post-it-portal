@@ -14,7 +14,8 @@
 import { NextResponse } from "next/server";
 import { sql } from "@vercel/postgres";
 import { runNightlyBackup } from "@/lib/reci/backup";
-import { sendStaleCaseDigest, type StaleDigestCase } from "@/lib/reci/email";
+import { clientEmailsLive, sendStaleCaseDigest, type StaleDigestCase } from "@/lib/reci/email";
+import { sendClientEmailReminders } from "@/lib/client-emails/send-reminders";
 import { processDueJourneySends, type JourneyTickResult } from "@/lib/reci/journey-engine";
 
 export const dynamic = "force-dynamic";
@@ -152,6 +153,20 @@ export async function GET(req: Request) {
     } catch (e) {
       console.error("[cron] stale digest failed:", e);
       staleDigest = { attempted: true, sent: false, reason: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  // Client email reminders (James Evans, 23 Dec 2026): the same 11:00 weekday
+  // run, once a day. Does nothing until client sending is on, and a failure
+  // here must never block the POST IT dispatch below.
+  if (londonMin >= 11 * 60 && londonMin <= 11 * 60 + 15 && !isLondonWeekend() && clientEmailsLive()) {
+    try {
+      const claim = await sql`
+        INSERT INTO job_runs (job, run_date) VALUES ('client_email_reminders', (now() AT TIME ZONE 'Europe/London')::date)
+        ON CONFLICT DO NOTHING RETURNING job`;
+      if (claim.rows.length > 0) console.log("[cron] client email reminders:", await sendClientEmailReminders());
+    } catch (e) {
+      console.error("[cron] client email reminders failed:", e instanceof Error ? e.message : String(e));
     }
   }
 
