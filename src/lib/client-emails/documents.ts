@@ -1,4 +1,4 @@
-/** The PDFs that go with emails 1, 2 and 3, as James Evans sent them (23 Dec 2026). To replace one, swap the file and keep its name. */
+/** The PDFs that go with emails 1, 2 and 3, as James Evans sent them (23 Dec 2026, the corrected set). To replace one, swap the file and keep its name. */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { documentsFor } from "./templates";

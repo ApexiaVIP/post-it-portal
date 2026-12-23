@@ -1,14 +1,17 @@
 /**
- * Guy's four client emails, as approved and sent over by James Evans on
+ * TopQuote's nine client emails, as approved and sent over by James Evans on
  * 23 Dec 2026: three that carry the terms of business documents after the
- * first call (one call, two calls, no call booked) and one on the day of
- * the sale. The wording and layout are theirs.
+ * first call, one on the day of the sale (4A, 4B, or M for MetLife), and one
+ * when an insurer decides on a referred application (5A, 5B or 5C). The
+ * wording is theirs.
  *
  * Framework-free, so the page, the API route and a test script share it.
  */
 import { formatLongDate, providerDisplayName } from "@/lib/reci/welcome-email";
-import { allowedReasons, CALL_TIMES, isCallDay, WHO_FOR, type Kind } from "./lists";
+import { BODY, button, DARK, documents, email, greeting, heading, joinAnd, notice, para, quote, signature, table, tel, ticks, type Part, type Rendered } from "./layout";
+import { allowedReasons, CALL_TIMES, isCallDay, kindFits, stageOf, usesReason, WHO_FOR, type CoverType, type Kind } from "./lists";
 
+export type { Rendered };
 export interface Adviser { name: string; jobTitle: string; phone: string }
 
 export interface SoldPolicy {
@@ -17,30 +20,56 @@ export interface SoldPolicy {
   amount: string;
   whoFor: string;
   term: string;
+  /** What was applied for. On 5B the insurer's own price is newPremium. */
   premium: string;
-  /** Blank until the insurer has accepted the application. */
   firstPayment: string; // yyyy-mm-dd or ""
   startDate: string;    // yyyy-mm-dd or ""
+  newPremium: string;
+  changes: string;
 }
 
-/** One form for all four emails, so what's typed for one carries to the next. */
+/** One form for all nine emails, so what's typed for one carries to the next. */
 export interface EmailInput {
+  coverType: CoverType;
   firstName: string;
   reasons: string[];
   callDate: string;     // yyyy-mm-dd
   callTime: string;     // HH:MM, 24 hour
   clientPhone: string;
-  /** Post-sale: what the client actually said, word for word. */
+  /** What the client actually said, word for word. Blank leaves the quote box out. */
   ownWords: string;
   policies: SoldPolicy[];
+  /** Kept apart from the rest: a MetLife plan is always one policy, in its own email. */
+  metlife: SoldPolicy;
+  /** 5C only. */
+  decision: "" | "declined" | "postponed";
+  postponedFor: string;
 }
 
 export const EMPTY_POLICY: SoldPolicy = {
-  cover: "", insurer: "", amount: "", whoFor: "", term: "", premium: "", firstPayment: "", startDate: "",
+  cover: "", insurer: "", amount: "", whoFor: "", term: "", premium: "", firstPayment: "", startDate: "", newPremium: "", changes: "",
 };
 export const EMPTY_INPUT: EmailInput = {
-  firstName: "", reasons: [], callDate: "", callTime: "", clientPhone: "", ownWords: "", policies: [EMPTY_POLICY],
+  coverType: "term", firstName: "", reasons: [], callDate: "", callTime: "", clientPhone: "", ownWords: "",
+  policies: [EMPTY_POLICY], metlife: EMPTY_POLICY, decision: "", postponedFor: "",
 };
+
+/** What each email needs to know about a policy, in the order the form asks for it. */
+const SOLD: (keyof SoldPolicy)[] = ["cover", "insurer", "amount", "whoFor", "term", "premium", "firstPayment", "startDate"];
+export const POLICY_FIELDS: Record<Kind, (keyof SoldPolicy)[]> = {
+  one_call: [], two_calls: [], no_call: [],
+  sale_accepted: SOLD,
+  sale_referred: SOLD.filter((f) => f !== "startDate"),
+  metlife: ["amount", "whoFor", "premium", "firstPayment", "startDate"],
+  decision_accepted: SOLD,
+  decision_new_price: ["cover", "insurer", "premium", "newPremium", "changes"],
+  decision_declined: ["insurer"],
+};
+const FIELD_NAMES: Record<keyof SoldPolicy, string> = {
+  cover: "cover type", insurer: "insurer", amount: "amount", whoFor: "who it's for", term: "term", premium: "premium",
+  firstPayment: "first payment date", startDate: "start date", newPremium: "new price", changes: "changes to the cover",
+};
+export const policiesFor = (kind: Kind, i: EmailInput) => (kind === "metlife" ? [i.metlife] : i.policies);
 
 /** Attached to emails 1, 2 and 3. The files are in assets/client-emails, named as here. */
 export const TOB_DOCUMENTS: { title: string; about: string }[] = [
@@ -50,14 +79,15 @@ export const TOB_DOCUMENTS: { title: string; about: string }[] = [
   { title: "Openwork Processing of Personal Data notice", about: "Explains how your information is used." },
   { title: "Support for When You Need It Most", about: "Describes the extra help we can give if your circumstances make any of this harder to deal with. If anything in it applies to you, now or later, just tell me." },
 ];
-export const documentsFor = (kind: Kind): string[] => (kind === "post_sale" ? [] : TOB_DOCUMENTS.map((d) => d.title));
+export const documentsFor = (kind: Kind): string[] => (stageOf(kind) === "Before the sale" ? TOB_DOCUMENTS.map((d) => d.title) : []);
 
-const REGULATORY = "TopQuote is an Appointed Representative of The Openwork Partnership, which is authorised and regulated by the Financial Conduct Authority.";
 /** James's own page. It stores nothing and only gets the date, time and adviser's name. */
 const CALENDAR = "https://topquote-calendar.vercel.app/add";
 const CALL_MINUTES = 30;
 
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+const insurerName = (p: SoldPolicy) => providerDisplayName(p.insurer).name;
+const insurersOf = (list: SoldPolicy[]) => Array.from(new Set(list.map(insurerName).filter(Boolean)));
 
 /** "Monday 21st December" */
 export function dayAndDate(iso: string): string {
@@ -76,135 +106,74 @@ function money(raw: string): string {
   const n = Number(raw.replace(/[£,\s]/g, ""));
   return raw.trim() && Number.isFinite(n) ? `£${n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : raw.trim();
 }
-/** "£100,000" from "100000"; anything with words ("1 unit") is left as it is. */
+/** "£100,000" from "100000"; anything with words is left as it is. */
 function amount(raw: string): string {
   const n = Number(raw.replace(/[£,\s]/g, ""));
   return raw.trim() && Number.isFinite(n) ? `£${n.toLocaleString("en-GB", { maximumFractionDigits: 2 })}` : raw.trim();
 }
 
+const isPrice = (s: string) => Number(s.replace(/[£,\s]/g, "")) > 0;
+
 /** What still has to be filled in, in the words on the form. */
 export function missingFrom(kind: Kind, i: EmailInput, a: Adviser | null, today: string): string[] {
+  if (!kindFits(kind, i.coverType)) return [kind === "metlife" ? "MetLife picked as the cover" : "cover other than MetLife, which has its own email"];
   const m: string[] = [];
   if (!i.firstName.trim()) m.push("first name");
-  if ((kind === "two_calls" || kind === "post_sale") && allowedReasons(kind, i.reasons).length === 0) m.push("reason");
+  if (usesReason(kind) && allowedReasons(kind, i.coverType, i.reasons).length === 0) m.push("reason");
   if (kind === "two_calls") {
     if (!i.callDate) m.push("next call date");
     else if (!isCallDay(i.callDate, today)) m.push("a next call date that isn't in the past, a weekend or a bank holiday");
     if (!CALL_TIMES.includes(i.callTime)) m.push("next call time");
     if (!i.clientPhone.trim()) m.push("client phone");
   }
-  if (kind === "post_sale") {
-    if (!i.ownWords.trim()) m.push("what the client said");
-    if (i.policies.length === 0) m.push("a policy");
-    i.policies.forEach((p, n) => {
-      const of = i.policies.length > 1 ? ` (policy ${n + 1})` : "";
-      if (!p.cover.trim()) m.push(`cover type${of}`);
-      if (!p.insurer.trim()) m.push(`insurer${of}`);
-      if (!p.amount.trim()) m.push(`amount${of}`);
-      if (!WHO_FOR.includes(p.whoFor)) m.push(`who it's for${of}`);
-      if (!p.term.trim()) m.push(`term${of}`);
-      if (!p.premium.trim()) m.push(`premium${of}`);
-      if (p.firstPayment && !isDate(p.firstPayment)) m.push(`first payment date${of}`);
-      if (p.startDate && !isDate(p.startDate)) m.push(`start date${of}`);
+
+  const fields = POLICY_FIELDS[kind];
+  const list = policiesFor(kind, i);
+  if (fields.length > 0) {
+    if (list.length === 0) m.push("a policy");
+    list.forEach((p, n) => {
+      const of = list.length > 1 ? ` (policy ${n + 1})` : "";
+      for (const f of fields) {
+        const v = p[f].trim();
+        const isDay = f === "firstPayment" || f === "startDate";
+        const name = kind === "decision_new_price" && f === "premium" ? "price we applied for" : FIELD_NAMES[f];
+        // A referred application may not have a first payment date yet, so 4B leaves that line out.
+        if (!v && f === "firstPayment" && kind === "sale_referred") continue;
+        if (!v || (isDay && !isDate(v)) || (f === "whoFor" && !WHO_FOR.includes(v))) m.push(`${name}${of}`);
+        else if ((f === "premium" || f === "newPremium") && !isPrice(v)) m.push(`${name} as a number${of}`);
+      }
     });
+    if (kind !== "metlife" && insurersOf(list).includes("MetLife")) m.push("MetLife taken off this email, as it has its own");
+    if (stageOf(kind) === "When the insurer decides" && insurersOf(list).length > 1) m.push("one insurer only, as each insurer's decision needs its own email");
+  }
+  if (kind === "decision_declined") {
+    if (!i.decision) m.push("declined or postponed");
+    if (i.decision === "postponed" && !i.postponedFor.trim()) m.push("how long it's postponed for");
   }
   if (!a) m.push("adviser");
   return m;
 }
 
-function esc(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-/** "A", "A and B", "A, B and C". */
-function joinAnd(items: string[]): string {
-  return items.length <= 1 ? items[0] ?? "" : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-}
-
-// ---- Layout: tables and inline styles, for email clients. ----
-const TEAL = "#1EBABB";
-const DARK = "#2B2B2C";
-const BODY = "#4F4F50";
-const FONT = "font-family:Arial,Helvetica,sans-serif;";
-const TABLE = `role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"`;
-
-/** Hosted on the portal (public/, outside the login) so email clients can fetch it. */
-function logoUrl(): string {
-  const base = (process.env.PUBLIC_DASHBOARD_URL || "https://post-it-portal.vercel.app").replace(/\/$/, "");
-  return `${base}/email/topquote-logo-dark.png`;
-}
-const tel = (phone: string) => `tel:${phone.replace(/[^\d+]/g, "")}`;
-const phoneLink = (phone: string) => `<a href="${tel(phone)}" style="color:${TEAL};font-weight:bold;text-decoration:none;">${esc(phone)}</a>`;
-const p = (html: string, style = "") => `<p style="margin:0 0 16px;font-size:16px;line-height:25px;color:${BODY};${style}">${html}</p>`;
-const h2 = (text: string, top = 36) => `<h2 style="margin:${top}px 0 14px;font-size:21px;line-height:28px;font-weight:bold;color:${DARK};">${esc(text)}</h2>`;
-const heading = (firstName: string, rest: string) =>
-  `<h1 class="h1" style="margin:36px 0 24px;font-size:30px;line-height:37px;font-weight:bold;color:${TEAL};">Hi <span style="color:${BODY};">${esc(firstName)}</span>,<br>${esc(rest)}</h1>`;
-const band = (n: number) => (n % 2 ? "#FAFBFC" : "#ffffff");
-const tableHead = (title: string) =>
-  `<tr><td class="tc" colspan="2" bgcolor="${TEAL}" style="background-color:${TEAL};padding:14px 20px;${FONT}font-size:16px;line-height:20px;font-weight:bold;color:#ffffff;">${esc(title)}</td></tr>`;
-const boxed = (rows: string) => `<table ${TABLE} style="border-collapse:collapse;border:1px solid #DCE3E3;margin:0 0 20px;">${rows}</table>`;
-
-/** A titled two-column table: label, then value (already HTML). */
-function table(title: string, rows: [string, string][]): string {
-  return boxed(tableHead(title) + rows.map(([k, v], n) => {
-    const cell = `background-color:${band(n)};padding:14px 20px;${FONT}font-size:16px;line-height:22px;text-align:left;${n < rows.length - 1 ? "border-bottom:1px solid #EEF0F3;" : ""}`;
-    return `<tr><td class="tc" width="40%" valign="top" bgcolor="${band(n)}" style="${cell}font-weight:bold;color:#173B33;">${esc(k)}</td><td class="tc" valign="top" bgcolor="${band(n)}" style="${cell}color:#5B6B66;">${v}</td></tr>`;
-  }).join(""));
-}
-function ticks(items: string[], title?: string): string {
-  return boxed((title ? tableHead(title) : "") + items.map((html, n) => {
-    const line = n < items.length - 1 ? "border-bottom:1px solid #EEF0F3;" : "";
-    return `<tr><td width="40" valign="top" bgcolor="${band(n)}" style="width:40px;background-color:${band(n)};${line}padding:16px 0 16px 18px;font-family:'Segoe UI Symbol',Arial,sans-serif;font-size:22px;line-height:22px;font-weight:bold;color:${TEAL};">&#10004;</td>`
-      + `<td valign="top" bgcolor="${band(n)}" style="background-color:${band(n)};${line}padding:16px 18px 16px 6px;${FONT}font-size:16px;line-height:24px;text-align:left;color:#5B6B66;">${html}</td></tr>`;
-  }).join(""));
-}
-const button = (href: string, label: string, bg: string, colour: string) =>
-  `<table ${TABLE} style="margin:0 0 12px;"><tr><td align="center" bgcolor="${bg}" style="background-color:${bg};padding:14px 20px;"><a href="${esc(href)}" target="_blank" style="display:block;${FONT}font-size:18px;line-height:24px;font-weight:bold;color:${colour};text-decoration:none;">${esc(label)}</a></td></tr></table>`;
-const quote = (words: string) =>
-  `<table ${TABLE}><tr><td class="qpanel" align="center" bgcolor="#1FAFB0" style="background-color:#1FAFB0;background-image:linear-gradient(135deg,#1FBDBE,#179697);padding:34px 32px;text-align:center;">`
-  + `<p style="margin:0 0 14px;${FONT}font-size:13px;line-height:17px;font-weight:bold;letter-spacing:0.5px;color:#ffffff;">Why you did it, in your own words</p>`
-  + `<p class="qtext" style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:27px;line-height:38px;font-style:italic;color:#ffffff;">&ldquo;${esc(words)}&rdquo;</p></td></tr></table>`;
-
-function signature(a: Adviser): string {
-  return `<p style="margin:0;font-size:16px;line-height:24px;font-weight:bold;color:${DARK};">${esc(a.name)}</p>`
-    + `<p style="margin:0;font-size:16px;line-height:22px;color:${BODY};">${esc(a.jobTitle)}, TopQuote</p>`
-    + `<p style="margin:0;font-size:16px;line-height:22px;">${phoneLink(a.phone)}</p>`;
-}
-
-/** `inboxLine` is the grey line an inbox shows after the subject. */
-function page(subject: string, inboxLine: string, inner: string[], a: Adviser): string {
-  return `<!doctype html>
-<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>${esc(subject)}</title>
-<style>@media screen and (max-width:600px){.outer{padding:0!important}.frame{border-width:10px!important}.cardpad{padding:28px 20px 30px!important}.h1{font-size:25px!important;line-height:31px!important;margin-top:26px!important}.tc{padding:12px 14px!important}.foot{padding:20px 20px 0!important}.qpanel{padding:26px 18px!important}.qtext{font-size:22px!important;line-height:31px!important}}</style>
-</head>
-<body style="margin:0;padding:0;background-color:#F7F8FD;">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">${esc(inboxLine)}</div>
-<table ${TABLE} bgcolor="#F7F8FD" style="background-color:#F7F8FD;"><tr><td class="outer" align="center" style="padding:16px 8px;">
-<!--[if mso]><table role="presentation" width="660" cellpadding="0" cellspacing="0" border="0" align="center"><tr><td><![endif]-->
-<table class="frame" ${TABLE} bgcolor="#ffffff" style="max-width:660px;background-color:#ffffff;border:14px solid #EAEDFB;"><tr><td class="cardpad" style="padding:30px 26px 34px;${FONT}">
-<img src="${logoUrl()}" width="200" height="55" alt="TopQuote" style="display:block;width:200px;height:55px;border:0;font-size:22px;font-weight:bold;color:#4A4A4B;">
-${inner.join("\n")}
-</td></tr></table>
-<table ${TABLE} style="max-width:660px;"><tr><td class="foot" style="padding:20px 40px 0;${FONT}color:#6B7070;">
-<p style="margin:0 0 12px;font-size:13px;line-height:20px;">Questions? Reply to this email or call ${esc(a.name)} on ${phoneLink(a.phone)}.</p>
-<p style="margin:0;font-size:12px;line-height:18px;">${REGULATORY}</p>
-</td></tr></table>
-<!--[if mso]></td></tr></table><![endif]-->
-</td></tr></table>
-</body></html>`;
-}
-const footerText = (a: Adviser) => [a.name, `${a.jobTitle}, TopQuote`, a.phone, "", `Questions? Reply to this email or call ${a.name} on ${a.phone}.`, "", REGULATORY];
-
-export interface Rendered { subject: string; html: string; text: string }
-
 /** Only call this once missingFrom() is empty. */
 export function renderEmail(kind: Kind, i: EmailInput, a: Adviser): Rendered {
-  return kind === "post_sale" ? postSale(i, a) : afterFirstCall(kind, i, a);
+  switch (kind) {
+    case "one_call": case "two_calls": case "no_call": return afterFirstCall(kind, i, a);
+    case "sale_accepted": case "metlife": return saleAccepted(kind, i, a);
+    case "sale_referred": return saleReferred(i, a);
+    case "decision_accepted": return decisionAccepted(i, a);
+    case "decision_new_price": return decisionNewPrice(i, a);
+    case "decision_declined": return decisionDeclined(i, a);
+  }
 }
 
+const signed = (a: Adviser) => signature(a.name, [`${a.jobTitle}, TopQuote`], a.phone);
+const THANKS_DONE = "Thank you for trusting me with this. It matters, and you've done it.";
+const THANKS = "Thank you for trusting me with this.";
+const thanks = (text: string) => para(text, "margin:30px 0 18px;");
+
+// ---- Emails 1, 2 and 3 ----
+
 function afterFirstCall(kind: "one_call" | "two_calls" | "no_call", i: EmailInput, a: Adviser): Rendered {
-  const name = i.firstName.trim();
-  const promised = "Thanks for your time today. As promised, the documents I mentioned are attached:";
-  const questions = "Any questions in the meantime, call or email me.";
   const call = kind === "two_calls" ? nextCall(i, a) : null;
   const { subject, inboxLine, title, closing } = call ?? (kind === "one_call" ? {
     subject: "Your documents from TopQuote",
@@ -217,102 +186,182 @@ function afterFirstCall(kind: "one_call" | "two_calls" | "no_call", i: EmailInpu
     title: "here are your documents to keep.",
     closing: "We didn't fix a time to speak again, so these are for you to keep. If you'd like me to put some options together at any point, or anything changes with your cover, call or email me and I'll pick it up from where we left off.",
   });
-
-  const html = page(subject, inboxLine, [
-    heading(name, title),
-    ...(call?.html ?? []),
-    h2("Your documents", call ? 34 : 0),
-    p(esc(promised), "margin-bottom:18px;"),
-    ticks(TOB_DOCUMENTS.map((d) => `<strong style="color:#173B33;">${esc(d.title)}</strong>${d.about ? `<br>${esc(d.about)}` : ""}`), "Attached to this email"),
-    p(esc(closing), `margin-top:26px;${call ? `font-weight:bold;color:${DARK};` : ""}`),
-    p(questions, "margin-bottom:28px;"),
-    p("Kind regards,", "margin-bottom:4px;"),
-    signature(a),
+  return email(subject, inboxLine, [
+    greeting(i.firstName.trim(), title),
+    ...(call?.parts ?? []),
+    heading("Your documents", call ? 34 : 0),
+    para("Thanks for your time today. As promised, the documents I mentioned are attached:", "margin-bottom:18px;"),
+    documents("Attached to this email", TOB_DOCUMENTS),
+    para(closing, `margin-top:26px;${call ? `font-weight:bold;color:${DARK};` : ""}`),
+    para("Any questions in the meantime, call or email me.", "margin-bottom:28px;"),
+    para("Kind regards,", "margin-bottom:4px;"),
+    signed(a),
   ], a);
-  const text = [
-    `Hi ${name},`, "", `${title.charAt(0).toUpperCase()}${title.slice(1)}`, "",
-    ...(call?.text ?? []),
-    "YOUR DOCUMENTS", promised, "", ...TOB_DOCUMENTS.map((d) => `- ${d.title}${d.about ? `: ${d.about}` : ""}`), "",
-    closing, "", questions, "", "Kind regards,", ...footerText(a),
-  ].join("\n");
-  return { subject, html, text };
 }
 
 /** Email 2 only: the booked call, and the parts of the email that depend on it. */
 function nextCall(i: EmailInput, a: Adviser) {
   const day = dayAndDate(i.callDate);
   const time = clockTime(i.callTime);
-  const phone = i.clientPhone.trim();
-  const reason = allowedReasons("two_calls", i.reasons).join(" and ");
-  const calendar = `${CALENDAR}?start=${i.callDate}T${i.callTime}&mins=${CALL_MINUTES}&adviser=${encodeURIComponent(a.name)}`;
-  const ready = `On ${day} I'll have the options and the prices ready, and by the end of the call you'll know exactly what the cover would be and what it would cost. It's the call that puts the cover in place.`;
-  const diary = "Please put it in your diary now:";
-  const rearrange = "If the time no longer suits, please don't just miss it. Reply to this email or call me and I'll rearrange it. We've done most of the work today; this call is the last step.";
+  const reason = allowedReasons("two_calls", i.coverType, i.reasons).join(" and ");
+  const about = para(`Today you told me this is about ${reason}. On ${day} I'll have the options and the prices ready, and by the end of the call you'll know exactly what the cover would be and what it would cost. It's the call that puts the cover in place.`);
+  const parts: Part[] = [
+    // The reasons are our own list, so they're safe to pick out in bold.
+    { ...about, html: about.html.replace(reason, `<strong style="color:${DARK};">${reason}</strong>`) },
+    para("Please put it in your diary now:", "margin-bottom:22px;"),
+    table("Your next call", [["Call", `${day} at ${time}`], ["I'll ring you on", i.clientPhone.trim()]]),
+    button(`${CALENDAR}?start=${i.callDate}T${i.callTime}&mins=${CALL_MINUTES}&adviser=${encodeURIComponent(a.name)}`, "Add to calendar"),
+    button(tel(a.phone), `Need to rearrange? Call ${a.phone}`, "#EEF2F2", BODY),
+    para("If the time no longer suits, please don't just miss it. Reply to this email or call me and I'll rearrange it. We've done most of the work today; this call is the last step.", "font-size:14px;line-height:22px;color:#6B7070;margin-top:18px;"),
+  ];
   return {
     subject: `Your next call with TopQuote: ${day} at ${time}`,
     inboxLine: `Our next call is ${day} at ${time}. Your documents are attached.`,
     title: `our next call is ${day} at ${time}.`,
     closing: "Please have a look at the Proposition before we speak again.",
-    html: [
-      p(`Today you told me this is about <strong style="color:${DARK};">${esc(reason)}</strong>. ${esc(ready)}`),
-      p(diary, "margin-bottom:22px;"),
-      table("Your next call", [["Call", `<strong>${day} at ${time}</strong>`], ["I'll ring you on", `<strong>${esc(phone)}</strong>`]]),
-      button(calendar, "Add to calendar", TEAL, "#ffffff"),
-      button(tel(a.phone), `Need to rearrange? Call ${a.phone}`, "#EEF2F2", BODY),
-      p(esc(rearrange), "font-size:14px;line-height:22px;color:#6B7070;margin-top:18px;"),
-    ],
-    text: [
-      `Today you told me this is about ${reason}. ${ready}`, "", diary, `Call: ${day} at ${time}`, `I'll ring you on: ${phone}`, `Add to calendar: ${calendar}`, "",
-      `Need to rearrange? Call ${a.phone}. ${rearrange}`, "",
-    ],
+    parts,
   };
 }
 
-function postSale(i: EmailInput, a: Adviser): Rendered {
-  const many = i.policies.length > 1;
-  const words = i.ownWords.trim().replace(/^["\u201c\u2018']+|["\u201d\u2019']+$/g, "");
-  const list = i.policies.map((x) => ({ ...x, insurer: providerDisplayName(x.insurer).name, cover: x.cover.trim() }));
-  const insurers = Array.from(new Set(list.map((x) => x.insurer)));
-  const subject = "What you've put in place with TopQuote, and what happens next";
-  const title = "today you did something most people put off for years.";
-  const opening = `You told me this was about ${allowedReasons("post_sale", i.reasons).join(" and ")}, and today you put that in place. That's a big thing to have sorted.`;
-  const steps = [
-    `${joinAnd(insurers)} may ask for more information about your health, or write to your GP. If they do, we'll tell you and chase it for you. It's normal and it doesn't mean anything is wrong.`,
-    "Your Suitability Report, illustration and Key Features document follow in a separate email. They set out what we discussed and why I recommended this.",
-  ];
-  const thanks = "Thank you for trusting me with this. It matters, and you've done it.";
-  // Until the insurer accepts there may be no dates, so say so rather than leave a gap.
-  const first = (x: SoldPolicy) => (x.firstPayment ? formatLongDate(x.firstPayment) : `to be confirmed by ${x.insurer}`);
-  const starts = (x: SoldPolicy) => (x.startDate ? formatLongDate(x.startDate) : `Once ${x.insurer} accepts your application`);
-  const policyTitle = (n: number) => (many ? `Policy ${n + 1} of ${list.length}` : "Your policy");
-  const strong = (s: string) => `<strong>${esc(s)}</strong>`;
+// ---- After the sale, and when an insurer decides ----
 
-  const html = page(subject, "A summary of the cover you put in place today, and what happens next.", [
-    heading(i.firstName.trim(), title),
-    p(esc(opening), "margin-bottom:28px;"),
-    quote(words),
-    h2("What you've put in place"),
-    ...list.map((x, n) => table(policyTitle(n), [
-      ["Cover", strong(`${x.cover} with ${x.insurer}`)],
-      ["Amount", strong(amount(x.amount))],
-      ["Who it's for", strong(x.whoFor)],
-      ["How long it runs", strong(x.term.trim())],
-      ["What it costs", `${strong(`${money(x.premium)} a month`)}<br><span style="font-size:14px;">First payment ${esc(first(x))}</span>`],
-      ["Starts", strong(starts(x))],
-    ])),
-    h2("What happens next"),
-    ticks(steps.map(esc)),
-    p(esc(thanks), "margin:30px 0 18px;"),
-    signature(a),
+const REPORT_FOLLOWS = "Your Suitability Report, illustration and Key Features document follow in a separate email. They set out what we discussed and why I recommended this.";
+const documentsFrom = (insurer: string) => `${insurer} will send you your policy documents. Please keep them somewhere safe.`;
+const reasonFor = (kind: Kind, i: EmailInput) => allowedReasons(kind, i.coverType, i.reasons).join(" and ");
+
+/** The client's own words, if the seller typed any. */
+function ownWords(i: EmailInput): Part[] {
+  const words = i.ownWords.trim().replace(/^["\u201c\u2018']+|["\u201d\u2019']+$/g, "");
+  return words ? [quote("Why you did it, in your own words", words)] : [];
+}
+/** "Your policy", then "Your second policy", as on James's templates. */
+const NTH = ["", "second ", "third ", "fourth ", "fifth ", "sixth ", "seventh ", "eighth "];
+const nth = (n: number, what: string) => `Your ${NTH[n] ?? ""}${what}`;
+const coverLine = (p: SoldPolicy): [string, string] => ["Cover", `${p.cover.trim()} with ${insurerName(p)}`];
+
+function policyTable(head: string, p: SoldPolicy, metlife = false): Part {
+  return table(head, [
+    metlife ? ["Cover", "Accident cover with MetLife"] : coverLine(p),
+    ["Amount", amount(p.amount)],
+    ["Who it's for", p.whoFor],
+    metlife ? ["How long it runs", "Full cover until you're 70", "From 70 to 75, the benefits are halved"] : ["How long it runs", p.term.trim()],
+    ["What it costs", `${money(p.premium)} a month`, `First payment ${formatLongDate(p.firstPayment)}`],
+    ["Starts", formatLongDate(p.startDate)],
+  ]);
+}
+
+/** 4A, and M for MetLife: the cover is in place. */
+function saleAccepted(kind: "sale_accepted" | "metlife", i: EmailInput, a: Adviser): Rendered {
+  const metlife = kind === "metlife";
+  return email("What you've put in place with TopQuote, and what happens next", "A summary of the cover you put in place today, and what happens next.", [
+    greeting(i.firstName.trim(), "today you did something most people put off for years."),
+    para(`You told me this was about ${reasonFor(kind, i)}, and today you put that in place. That's a big thing to have sorted.`, "margin-bottom:28px;"),
+    ...ownWords(i),
+    heading("What you've put in place"),
+    ...policiesFor(kind, i).map((p, n) => policyTable(nth(n, "policy"), p, metlife)),
+    heading("What happens next"),
+    ticks(metlife
+      ? [{ text: documentsFrom("MetLife") }, { text: "Your Suitability Report and Key Features document follow in a separate email. They set out what we discussed and why I recommended this." }]
+      : [{ text: REPORT_FOLLOWS }]),
+    thanks(THANKS_DONE),
+    signed(a),
   ], a);
-  const text = [
-    `Hi ${i.firstName.trim()},`, "", `${title.charAt(0).toUpperCase()}${title.slice(1)}`, "", opening, "",
-    "WHY YOU DID IT, IN YOUR OWN WORDS", `"${words}"`, "", "WHAT YOU'VE PUT IN PLACE",
-    ...list.flatMap((x, n) => [
-      policyTitle(n), `Cover: ${x.cover} with ${x.insurer}`, `Amount: ${amount(x.amount)}`, `Who it's for: ${x.whoFor}`, `How long it runs: ${x.term.trim()}`,
-      `What it costs: ${money(x.premium)} a month. First payment ${first(x)}`, `Starts: ${starts(x)}`, "",
+}
+
+/** 4B: applied for, but not in place. Nothing in it may suggest that it is. */
+function saleReferred(i: EmailInput, a: Adviser): Rendered {
+  const insurers = insurersOf(i.policies);
+  const who = joinAnd(insurers);
+  const [needs, has] = insurers.length > 1 ? ["need", "have"] : ["needs", "has"];
+  return email("What you've applied for with TopQuote, and what happens next", "A summary of the cover you applied for today, and what happens next.", [
+    greeting(i.firstName.trim(), "today you took the step most people put off for years."),
+    para(`You told me this was about ${reasonFor("sale_referred", i)}, and today you applied for cover to do that. ${who} now ${needs} to check a few things before they can confirm it.`, "margin-bottom:28px;"),
+    notice("Your cover is not in place yet.", `${who} still ${has} to confirm it. They may accept it as it is, offer it at a different price, or decide they can't offer it. I'll tell you as soon as I hear, and talk you through it.`),
+    ...ownWords(i),
+    heading("What you've applied for"),
+    ...i.policies.map((p, n) => table(nth(n, "application"), [
+      coverLine(p),
+      ["Amount", amount(p.amount)],
+      ["Who it's for", p.whoFor],
+      ["How long it runs", p.term.trim()],
+      ["What it costs", `${money(p.premium)} a month`, `If ${insurerName(p)} accepts it at this price`, ...(p.firstPayment ? [`First payment ${formatLongDate(p.firstPayment)}`] : [])],
+      ["Starts", `Once ${insurerName(p)} confirms`],
+    ])),
+    heading("What happens next"),
+    ticks([
+      { text: `${who} may ask for more information about your health, or write to your GP. If they do, we'll tell you and chase it for you. It's normal and it doesn't mean anything is wrong.` },
+      { text: `Once ${who} ${has} decided, I'll email you with the final terms.` },
+      { text: REPORT_FOLLOWS },
     ]),
-    "WHAT HAPPENS NEXT", ...steps.map((s) => `- ${s}`), "", thanks, "", ...footerText(a),
-  ].join("\n");
-  return { subject, html, text };
+    thanks(THANKS),
+    signed(a),
+  ], a);
+}
+
+/** 5A */
+function decisionAccepted(i: EmailInput, a: Adviser): Rendered {
+  const insurer = insurerName(i.policies[0]);
+  return email("Your cover is now in place", "Good news: your cover is now in place.", [
+    greeting(i.firstName.trim(), "good news, your cover is now in place."),
+    para(`${insurer} has finished checking your application and has accepted it at the price we applied for. You told me this was about ${reasonFor("decision_accepted", i)}, and that's now in place.`),
+    heading("Your cover"),
+    ...i.policies.map((p, n) => policyTable(nth(n, "policy"), p)),
+    heading("What happens next"),
+    ticks([
+      { text: documentsFrom(insurer) },
+      { text: i.policies.length > 1
+        ? "Your first payments are due on or around the dates above."
+        : `Your first payment of ${money(i.policies[0].premium)} is due on or around ${formatLongDate(i.policies[0].firstPayment)}.` },
+    ]),
+    thanks(THANKS_DONE),
+    signed(a),
+  ], a);
+}
+
+const askWhy = (insurer: string) => para(`If you'd like to know why ${insurer} made this decision, they can explain it to you or your GP.`, "margin:18px 0;");
+const callMe = (a: Adviser) => button(tel(a.phone), `Call me on ${a.phone}`);
+
+/** 5B */
+function decisionNewPrice(i: EmailInput, a: Adviser): Rendered {
+  const insurer = insurerName(i.policies[0]);
+  return email(`${insurer}'s decision on your application`, `${insurer} has come back with their decision on your application.`, [
+    greeting(i.firstName.trim(), `${insurer} has come back with their decision.`),
+    para(`${insurer} has finished checking your application. They can offer you cover, but not on the terms we applied for. I'll talk this through with you on the phone, and I wanted you to have it in writing too.`, "margin-bottom:18px;"),
+    ...i.policies.map((p) => table("What has changed", [
+      coverLine(p),
+      ["Price we applied for", `${money(p.premium)} a month`],
+      [`New price from ${insurer}`, `${money(p.newPremium)} a month`],
+      ["Changes to the cover", p.changes.trim()],
+    ])),
+    askWhy(insurer),
+    notice("Your cover is not in place yet.", "Nothing changes until you tell me whether you want to go ahead on the new terms."),
+    heading("Your choices", 30),
+    ticks([
+      { lead: "Go ahead on the new terms.", text: `Tell me and I'll let ${insurer} know, and your cover starts.` },
+      { lead: "Look at other options.", text: "I can check whether another insurer on our panel would offer you better terms." },
+      { lead: "Decide not to go ahead.", text: "That's fine too. Nothing will be taken from your account for this application." },
+    ]),
+    para("Call me or reply to this email and we'll decide together. There's no rush, but your cover won't start until we do.", "margin:22px 0 14px;"),
+    callMe(a),
+    thanks(THANKS),
+    signed(a),
+  ], a);
+}
+
+/** 5C */
+function decisionDeclined(i: EmailInput, a: Adviser): Rendered {
+  const insurer = insurerName(i.policies[0]);
+  return email("An update on your application", `An update on your application with ${insurer}.`, [
+    greeting(i.firstName.trim(), "an update on your application."),
+    para(`${insurer} has finished checking your application, and I'm sorry to say they've decided they can't offer you cover at the moment. I know that's disappointing, especially after the time you've put in.`, "margin-bottom:18px;"),
+    notice("Nothing will be taken from your account", "for this application."),
+    askWhy(insurer),
+    ...(i.decision === "postponed" ? [para(`${insurer} has said they may look at this again in ${i.postponedFor.trim()}. I'll make a note to come back to you then.`)] : []),
+    heading("What we can do next", 30),
+    ticks([{ text: "Other insurers look at things differently. I can check whether another insurer on our panel would offer you cover." }]),
+    para("Call me or reply to this email and we'll work out the next step together.", "margin:22px 0 14px;"),
+    callMe(a),
+    thanks(`${THANKS.slice(0, -1)}, and I'm sorry it isn't better news.`),
+    signed(a),
+  ], a);
 }

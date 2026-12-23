@@ -1,7 +1,8 @@
--- Guy's client emails (James Evans, 23 Dec 2026): one row for every email
+-- TopQuote's client emails (Guy and James Evans, 23 Dec 2026): one row for every email
 -- sent to a client from /client-emails. Who sent it, when, to which
--- address, what it said and which documents went with it. The post-sale
--- email picks up the client and their reason from the earlier one.
+-- address, what it said and which documents went with it. The emails after
+-- the sale pick up the client, their reason and, when an insurer decides on
+-- a referred application, the policies from the earlier one.
 -- Tests are never recorded.
 --
 -- The row is written before the email goes, and send_key is made by the
@@ -10,11 +11,15 @@
 CREATE TABLE IF NOT EXISTS client_emails (
   id               SERIAL PRIMARY KEY,
   send_key         UUID        NOT NULL UNIQUE,
-  kind             TEXT        NOT NULL CHECK (kind IN ('one_call', 'two_calls', 'no_call', 'post_sale')),
+  kind             TEXT        NOT NULL CHECK (kind IN (
+                     'one_call', 'two_calls', 'no_call', 'sale_accepted', 'sale_referred', 'metlife',
+                     'decision_accepted', 'decision_new_price', 'decision_declined')),
   adviser_id       INTEGER     NOT NULL REFERENCES advisers(id),
   first_name       TEXT        NOT NULL,
   client_email     TEXT        NOT NULL,
+  cover_type       TEXT        NOT NULL CHECK (cover_type IN ('term', 'whole_of_life', 'metlife')),
   reasons          TEXT[]      NOT NULL DEFAULT '{}',
+  policies         JSONB       NOT NULL DEFAULT '[]',
   subject          TEXT        NOT NULL,
   body_text        TEXT        NOT NULL,
   documents        TEXT[]      NOT NULL DEFAULT '{}',

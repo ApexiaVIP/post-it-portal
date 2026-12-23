@@ -1,21 +1,46 @@
 /**
- * What the sellers pick from on the client emails: which email, the reason,
- * who the cover is for, and the next call. All of it is James Evans's
- * approved list (23 Dec 2026). Only text from these lists can reach a client,
- * so change them here and nowhere else.
+ * What the sellers pick from on the client emails: the cover, which email,
+ * the reason, who it's for, and the next call. All of it is James Evans's
+ * approved list (23 Dec 2026). Only reasons from this list can reach a
+ * client, so change them here and nowhere else.
  */
-export type Kind = "one_call" | "two_calls" | "no_call" | "post_sale";
+export type CoverType = "term" | "whole_of_life" | "metlife";
+export const COVER_TYPES: { type: CoverType; label: string; about: string }[] = [
+  { type: "term", label: "Term cover", about: "Covers a set number of years. The Later life reasons can't be picked." },
+  { type: "whole_of_life", label: "Whole of life", about: "Pick this if any of their policies is whole of life. It adds the Later life reasons." },
+  { type: "metlife", label: "MetLife", about: "MetLife accident plans have their own email. Anything else the client took out goes in 4A or 4B." },
+];
+export const isCoverType = (v: unknown): v is CoverType => COVER_TYPES.some((c) => c.type === v);
 
-export const EMAILS: { kind: Kind; label: string; when: string; next?: string }[] = [
-  { kind: "one_call", label: "1. One call", when: "Send this after the first call when the sale was done on that call.", next: "Then send email 4, Post-sale." },
-  { kind: "two_calls", label: "2. Two calls", when: "Send this after the first call when a second call has been booked.", next: "After the second call, send email 4, Post-sale." },
-  { kind: "no_call", label: "3. No call booked", when: "Send this after the first call when no second call was booked." },
-  { kind: "post_sale", label: "4. Post-sale", when: "Send this on the day of the sale, after email 1 or email 2." },
+export type Kind =
+  | "one_call" | "two_calls" | "no_call"
+  | "sale_accepted" | "sale_referred" | "metlife"
+  | "decision_accepted" | "decision_new_price" | "decision_declined";
+export type Stage = "Before the sale" | "After the sale" | "When the insurer decides";
+export const STAGES: Stage[] = ["Before the sale", "After the sale", "When the insurer decides"];
+
+const SEND_4 = "send 4A if the insurer accepts straight away, or 4B if it's referred.";
+export const EMAILS: { kind: Kind; stage: Stage; tab: string; label: string; when: string; next?: string; ringFirst?: true }[] = [
+  { kind: "one_call", stage: "Before the sale", tab: "1. One call", label: "1. One call", when: "Send this after the first call when the sale was done on that call.", next: `Then ${SEND_4}` },
+  { kind: "two_calls", stage: "Before the sale", tab: "2. Two calls", label: "2. Two calls", when: "Send this after the first call when a second call has been booked.", next: `After the second call, ${SEND_4}` },
+  { kind: "no_call", stage: "Before the sale", tab: "3. No call booked", label: "3. No call booked", when: "Send this after the first call when no second call was booked." },
+  { kind: "sale_accepted", stage: "After the sale", tab: "4A. Accepted", label: "4A. After the sale, accepted", when: "Send this on the day of the sale when the insurer has accepted straight away. It tells the client their cover is in place." },
+  { kind: "sale_referred", stage: "After the sale", tab: "4B. Referred", label: "4B. After the sale, referred", when: "Send this on the day of the sale when the insurer has referred it. It tells the client their cover isn't in place yet.", next: "When the insurer decides, send 5A, 5B or 5C." },
+  { kind: "metlife", stage: "After the sale", tab: "M. MetLife", label: "M. MetLife, after the sale", when: "Send this on the day of the sale for a MetLife accident plan." },
+  { kind: "decision_accepted", stage: "When the insurer decides", tab: "5A. Accepted", label: "5A. Insurer decided, accepted", when: "Send this when a referred application is accepted at the price applied for." },
+  { kind: "decision_new_price", stage: "When the insurer decides", tab: "5B. New price", label: "5B. Insurer decided, new price", when: "Send this when a referred application comes back at a new price or with changes.", ringFirst: true },
+  { kind: "decision_declined", stage: "When the insurer decides", tab: "5C. Declined", label: "5C. Insurer decided, declined or postponed", when: "Send this when a referred application is declined or postponed.", ringFirst: true },
 ];
 export const isKind = (v: unknown): v is Kind => EMAILS.some((e) => e.kind === v);
 export const emailLabel = (k: Kind) => EMAILS.find((e) => e.kind === k)!.label;
+export const stageOf = (k: Kind) => EMAILS.find((e) => e.kind === k)!.stage;
+/** MetLife plans only ever get email M, and nothing else does. */
+export const kindFits = (k: Kind, cover: CoverType) => (k === "metlife") === (cover === "metlife");
+/** The emails that say what the client told the seller it was about. */
+export const usesReason = (k: Kind) => ["two_calls", "sale_accepted", "sale_referred", "metlife", "decision_accepted"].includes(k);
 
 const REVIEW_EXISTING = "checking whether the cover you already have still fits your needs";
+const LATER_LIFE = "Later life (HOL)";
 const REASONS: { group: string; reasons: string[] }[] = [
   { group: "Family", reasons: [
     "making sure your family would be looked after financially if you passed away",
@@ -34,24 +59,26 @@ const REASONS: { group: string; reasons: string[] }[] = [
     "having cover if an accident left you injured",
     "having cover if one of your children became seriously ill",
   ] },
-  { group: "Later life (HOL)", reasons: [
+  // Inheritance tax isn't here on purpose: those clients go to a wealth adviser.
+  { group: LATER_LIFE, reasons: [
     "helping to cover your funeral costs",
-    "leaving money to help with an inheritance tax bill",
     "leaving something behind for the people you love",
   ] },
   { group: "Existing cover", reasons: [REVIEW_EXISTING] },
 ];
 
 /**
- * The post-sale email says "today you put that in place", which checking
- * existing cover can't follow, so that one is left off it.
+ * Later life is for whole of life policies only. The emails after the sale
+ * say "today you put that in place", which checking existing cover can't
+ * follow, so that one is only on email 2.
  */
-export function reasonGroups(kind: Kind) {
-  return kind === "post_sale" ? REASONS.filter((g) => !g.reasons.includes(REVIEW_EXISTING)) : REASONS;
+export function reasonGroups(kind: Kind, cover: CoverType) {
+  return REASONS.filter((g) => (g.group !== LATER_LIFE || cover === "whole_of_life")
+    && (kind === "two_calls" || !g.reasons.includes(REVIEW_EXISTING)));
 }
 /** One reason, or two at most, and only from the list. */
-export function allowedReasons(kind: Kind, picked: string[]): string[] {
-  const list = reasonGroups(kind).flatMap((g) => g.reasons);
+export function allowedReasons(kind: Kind, cover: CoverType, picked: string[]): string[] {
+  const list = reasonGroups(kind, cover).flatMap((g) => g.reasons);
   return Array.from(new Set(picked)).filter((r) => list.includes(r)).slice(0, 2);
 }
 

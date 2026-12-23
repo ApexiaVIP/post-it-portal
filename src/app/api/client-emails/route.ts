@@ -1,8 +1,8 @@
 /**
- * Guy's four client emails (22 and 23 Dec 2026).
+ * TopQuote's nine client emails (Guy and James Evans, 22 and 23 Dec 2026).
  *
  * GET            -> sellers, recent advice checks to start from, what's been sent, and where a test goes
- * GET ?check=ID  -> what that advice check can fill in on the post-sale email
+ * GET ?check=ID  -> what that advice check can fill in on the emails after the sale
  * GET ?sent=ID   -> the wording of an email that has been sent
  * POST { kind, action: "preview" | "test" | "send", adviserId, input, ... }
  *   test: goes to the person signed in, with the documents, and isn't saved
@@ -18,9 +18,9 @@ import { canUseClientEmails, getSession, seesAllClientEmails } from "@/lib/auth"
 import { hasLeft } from "@/lib/leavers";
 import type { AdviceCheckResult } from "@/lib/advice/shared";
 import { attachmentsFor } from "@/lib/client-emails/documents";
-import { allowedReasons, isKind, SELLERS, ukToday, type Kind } from "@/lib/client-emails/lists";
-import { policiesFromCheck } from "@/lib/client-emails/prefill";
-import { documentsFor, missingFrom, renderEmail, type Adviser, type EmailInput } from "@/lib/client-emails/templates";
+import { allowedReasons, isCoverType, isKind, SELLERS, stageOf, ukToday, usesReason, type Kind } from "@/lib/client-emails/lists";
+import { fromAdviceCheck } from "@/lib/client-emails/prefill";
+import { documentsFor, missingFrom, policiesFor, renderEmail, type Adviser, type EmailInput, type SoldPolicy } from "@/lib/client-emails/templates";
 import { EMAIL_RE } from "@/lib/reci/welcome-fields";
 import { clientEmailsLive, clientEmailTestRecipients, sendWelcomeEmail } from "@/lib/reci/email";
 
@@ -71,7 +71,7 @@ export async function GET(req: Request) {
        WHERE id = ${id} AND status = 'done' AND deleted_at IS NULL
          AND (${user.ownId}::int IS NULL OR adviser_id = ${user.ownId})`;
     const c = r.rows[0];
-    return c ? NextResponse.json({ firstName: c.client_label, adviserId: c.adviser_id, policies: policiesFromCheck(c.result) }) : notFound();
+    return c ? NextResponse.json({ firstName: c.client_label, adviserId: c.adviser_id, ...fromAdviceCheck(c.result) }) : notFound();
   }
   if (query.has("sent")) {
     const id = Number(query.get("sent"));
@@ -91,7 +91,8 @@ export async function GET(req: Request) {
        AND NOT EXISTS (SELECT 1 FROM advice_checks n WHERE n.previous_id = k.id AND n.deleted_at IS NULL)
      ORDER BY k.created_at DESC LIMIT 50`;
   const sent = live ? await sql`
-    SELECT e.id, e.kind, e.first_name, e.client_email, e.reasons, e.adviser_id, a.name AS adviser_name, e.status, e.created_at::text AS created_at
+    SELECT e.id, e.kind, e.first_name, e.client_email, e.reasons, e.adviser_id, a.name AS adviser_name, e.status, e.created_at::text AS created_at,
+           e.cover_type, CASE WHEN e.kind = 'sale_referred' THEN e.policies ELSE '[]'::jsonb END AS policies
       FROM client_emails e JOIN advisers a ON a.id = e.adviser_id
      WHERE e.created_at > now() - interval '90 days'
        AND (${user.ownId}::int IS NULL OR e.adviser_id = ${user.ownId})
@@ -103,16 +104,24 @@ export async function GET(req: Request) {
 
 const text = (v: unknown, max: number) => (typeof v === "string" ? v : "").trim().slice(0, max);
 
-function readInput(b: Record<string, unknown>): EmailInput {
-  const list = Array.isArray(b.policies) ? b.policies.slice(0, MAX_POLICIES) as Record<string, unknown>[] : [];
+function readPolicy(v: unknown): SoldPolicy {
+  const p = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   return {
+    cover: text(p.cover, 120), insurer: text(p.insurer, 60), amount: text(p.amount, 60), whoFor: text(p.whoFor, 60),
+    term: text(p.term, 60), premium: text(p.premium, 30), firstPayment: text(p.firstPayment, 10), startDate: text(p.startDate, 10),
+    newPremium: text(p.newPremium, 30), changes: text(p.changes, 400),
+  };
+}
+function readInput(b: Record<string, unknown>): EmailInput {
+  return {
+    coverType: isCoverType(b.coverType) ? b.coverType : "term",
     firstName: text(b.firstName, 60),
     reasons: Array.isArray(b.reasons) ? b.reasons.map((r) => text(r, 200)) : [],
     callDate: text(b.callDate, 10), callTime: text(b.callTime, 5), clientPhone: text(b.clientPhone, 30), ownWords: text(b.ownWords, 400),
-    policies: list.map((p) => ({
-      cover: text(p?.cover, 120), insurer: text(p?.insurer, 60), amount: text(p?.amount, 60), whoFor: text(p?.whoFor, 60),
-      term: text(p?.term, 60), premium: text(p?.premium, 30), firstPayment: text(p?.firstPayment, 10), startDate: text(p?.startDate, 10),
-    })),
+    policies: Array.isArray(b.policies) ? b.policies.slice(0, MAX_POLICIES).map(readPolicy) : [],
+    metlife: readPolicy(b.metlife),
+    decision: b.decision === "declined" || b.decision === "postponed" ? b.decision : "",
+    postponedFor: text(b.postponedFor, 60),
   };
 }
 
@@ -163,14 +172,15 @@ async function sendToClient(
   }
 
   const attachments = await attachmentsFor(kind);
-  const checkId = kind === "post_sale" && Number.isInteger(body.checkId) ? Number(body.checkId) : null;
+  const afterSale = stageOf(kind) !== "Before the sale";
+  const checkId = afterSale && Number.isInteger(body.checkId) ? Number(body.checkId) : null;
   // Recorded before it goes, so nothing can be sent without a record of it.
   const row = await sql.query<{ id: number }>(
-    `INSERT INTO client_emails (send_key, kind, adviser_id, first_name, client_email, reasons, subject, body_text, documents, advice_check_id, sent_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, (SELECT id FROM advice_checks WHERE id = $10 AND adviser_id = $3), $11)
+    `INSERT INTO client_emails (send_key, kind, adviser_id, first_name, client_email, cover_type, reasons, policies, subject, body_text, documents, advice_check_id, sent_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, (SELECT id FROM advice_checks WHERE id = $12 AND adviser_id = $3), $13)
      ON CONFLICT (send_key) DO NOTHING RETURNING id`,
-    [sendKey, kind, seller.id, input.firstName, to, kind === "two_calls" || kind === "post_sale" ? allowedReasons(kind, input.reasons) : [],
-      mail.subject, mail.text, documentsFor(kind), checkId, username],
+    [sendKey, kind, seller.id, input.firstName, to, input.coverType, usesReason(kind) ? allowedReasons(kind, input.coverType, input.reasons) : [],
+      JSON.stringify(afterSale ? policiesFor(kind, input) : []), mail.subject, mail.text, documentsFor(kind), checkId, username],
   );
   const id = row.rows[0]?.id;
   if (!id) return refuse("This one has already been sent. Refresh the page to see it.", 409);
