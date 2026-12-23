@@ -4,7 +4,12 @@
  * GET  -> the deal, the client's other On Risk NYP policies that haven't
  *         had a welcome email (so one email can cover them all), and
  *         whether sending is live or test.
- * POST { action: "preview" | "send", dealIds: number[], resend?: boolean }
+ * POST { action: "preview" | "send", dealIds: number[], resend?: boolean,
+ *        firstName, covers: { [dealId]: string }, existing: { choice, insurer, cancelledFrom } }
+ *
+ * The last three aren't on the sale, so they're given each time and not saved.
+ * Everything in one email has to start on the same day, and it can't go before
+ * then, because it tells the client their cover has started (James, 23 Dec 2026).
  *
  * Only On Risk NYP deals can be welcomed. Until WELCOME_EMAIL_LIVE=true,
  * "send" goes to management (Poz + Jimmy) with the intended recipient in
@@ -16,7 +21,8 @@ import { sql } from "@vercel/postgres";
 import { getSession, isDashboardUser } from "@/lib/auth";
 import type { Deal } from "@/lib/reci/schema";
 import { EMAIL_RE } from "@/lib/reci/welcome-fields";
-import { providerDisplayName, renderWelcomeEmail } from "@/lib/reci/welcome-email";
+import { EXISTING_COVER, firstNameFrom, formatLongDate, missingFromWelcome, providerDisplayName, renderWelcomeEmail, type ExistingCover } from "@/lib/reci/welcome-email";
+import { ukToday } from "@/lib/client-emails/lists";
 import { sendWelcomeEmail, welcomeTestRecipients } from "@/lib/reci/email";
 
 export const dynamic = "force-dynamic";
@@ -98,6 +104,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
     live: isLive(),
     testRecipients: isLive() ? [] : welcomeTestRecipients(),
     adviserName: deal.adviser_name,
+    firstName: firstNameFrom(deal.client),
     deal: summary(deal),
     siblings: siblings.map(summary),
   });
@@ -108,7 +115,15 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   if (!isDashboardUser(session.username)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const body = (await req.json().catch(() => null)) as {
     action?: string; dealIds?: unknown; resend?: boolean;
+    firstName?: unknown; covers?: Record<string, unknown>; existing?: Record<string, unknown>;
   } | null;
+  const text = (v: unknown, max: number) => (typeof v === "string" ? v : "").trim().slice(0, max);
+  const firstName = text(body?.firstName, 60);
+  const existing: ExistingCover = {
+    choice: EXISTING_COVER.find((c) => c.choice === body?.existing?.choice)?.choice ?? "",
+    insurer: text(body?.existing?.insurer, 60), cancelledFrom: text(body?.existing?.cancelledFrom, 10),
+  };
+  const coverFor = (id: number) => text(body?.covers?.[String(id)], 120);
   const action = body?.action === "send" ? "send" : "preview";
 
   const primary = await loadDeal(Number(params.id));
@@ -124,8 +139,12 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   if (primary.status !== "on_risk_nyp") {
     return NextResponse.json({ error: "Welcome emails can only be sent for On Risk NYP deals." }, { status: 400 });
   }
-  const missing = Object.fromEntries(deals.map((d) => [d.id, missingFor(d)]));
-  const incomplete = deals.filter((d) => missingFor(d).length > 0);
+  const missing = Object.fromEntries(deals.map((d) => [d.id, [...missingFor(d), ...(coverFor(d.id) ? [] : ["cover"])]]));
+  const incomplete = deals.filter((d) => missing[d.id].length > 0);
+  const missingDetails = missingFromWelcome({ firstName, existing });
+  const starts = Array.from(new Set(deals.map((d) => String(d.policy_start_date ?? "").slice(0, 10)).filter(Boolean))).sort();
+  const dateConflict = starts.length > 1;
+  const notStarted = !dateConflict && starts.length === 1 && starts[0] > ukToday() ? starts[0] : null;
   // Joint policies can carry a second email (Poz 2 Oct 2026); both get
   // the email. Every policy folded in must share the same address(es),
   // so nobody is sent details of policies that aren't theirs.
@@ -136,12 +155,13 @@ export async function POST(req: Request, { params }: { params: { id: string } })
   const emailConflict = emailSets.length > 1;
   const clientEmails = emailConflict ? [] : recipientsFor(primary);
 
-  const rendered = incomplete.length === 0 && !emailConflict && clientEmails.length > 0
+  const rendered = incomplete.length === 0 && missingDetails.length === 0 && !dateConflict && !emailConflict && clientEmails.length > 0
     ? renderWelcomeEmail({
-        clientName: primary.client.trim(),
+        firstName, existing,
         adviserName: primary.adviser_name,
         policies: deals.map((d) => ({
           provider: providerDisplayName(d.provider).name,
+          cover: coverFor(d.id),
           policyNumber: String(d.policy_number).trim(),
           startDate: String(d.policy_start_date).slice(0, 10),
           premium: Number(d.premium),
@@ -154,6 +174,9 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     return NextResponse.json({
       ok: true,
       missing,
+      missingDetails,
+      dateConflict,
+      notStarted,
       emailConflict: emailConflict ? emailSets : null,
       subject: rendered?.subject ?? null,
       html: rendered?.html ?? null,
@@ -165,10 +188,12 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     return NextResponse.json({
       error: emailConflict
         ? "These policies have different client email addresses. Make them match first."
+        : dateConflict ? "These policies start on different days, so each one needs its own email."
         : "Some details are still missing.",
       missing,
     }, { status: 400 });
   }
+  if (notStarted) return NextResponse.json({ error: `This cover starts on ${formatLongDate(notStarted)}. Send it then.` }, { status: 400 });
   const live = isLive();
   if (live && !body?.resend && deals.some((d) => d.welcome_sent_at)) {
     return NextResponse.json({ error: "A welcome email has already been sent for this deal." }, { status: 409 });

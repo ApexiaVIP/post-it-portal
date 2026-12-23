@@ -154,7 +154,7 @@ To send to clients, all of these, in this order:
 3. Set `CLIENT_SMTP_HOST`, `CLIENT_SMTP_USER`, `CLIENT_SMTP_PASSWORD` and `CLIENT_SMTP_FROM` to a mail service in the UK. The portal's own mailbox is hosted in the US and client details have to stay in the UK, so sending to clients can't use it.
 4. Set `CLIENT_EMAILS_USERNAMES=tan,hayder,gurdaht,ben`, then `CLIENT_EMAILS_LIVE=true`.
 
-Poz's welcome email (RECI, On Risk NYP) is separate: it goes when the cover starts. It has the same look since 23 Dec 2026, with Poz's wording unchanged. A referred client could get both 5A and the welcome email.
+The welcome email (RECI, On Risk NYP) is separate: Customer Services send it when the cover starts, and a referred client gets both 5A and this. It has James's wording (email W) since 23 Dec 2026. Poz types the first name and the cover, and picks what happened to any old policy, because sale records don't hold them. It can't go before the start date, and policies that start on different days each need their own. MetLife is left out of the trust paragraph.
 
 ## Writing the reply
 

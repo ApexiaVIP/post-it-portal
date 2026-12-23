@@ -8,7 +8,7 @@
  * when Poz clicks Send.
  */
 import { useCallback, useEffect, useState } from "react";
-import { providerDisplayName } from "@/lib/reci/welcome-email";
+import { EXISTING_COVER, formatLongDate, providerDisplayName, type ExistingCover, type ExistingCoverChoice } from "@/lib/reci/welcome-email";
 
 interface WelcomeDeal {
   id: number;
@@ -31,6 +31,7 @@ interface Info {
   live: boolean;
   testRecipients: string[];
   adviserName: string;
+  firstName: string;
   deal: WelcomeDeal;
   siblings: WelcomeDeal[];
 }
@@ -61,7 +62,14 @@ export function WelcomeEmailPanel({ dealId, onClose, onChanged }: {
   const [email2, setEmail2] = useState("");
   const [forms, setForms] = useState<Record<number, PolicyForm>>({});
   const [extras, setExtras] = useState<Set<number>>(new Set());
-  const [preview, setPreview] = useState<{ html: string | null; missing: Record<string, string[]>; emailConflict: string[] | null } | null>(null);
+  // Not on the sale record, so typed each time and sent with the preview and the email.
+  const [firstName, setFirstName] = useState("");
+  const [covers, setCovers] = useState<Record<number, string>>({});
+  const [existing, setExisting] = useState<ExistingCover>({ choice: "", insurer: "", cancelledFrom: "" });
+  const [preview, setPreview] = useState<{
+    html: string | null; missing: Record<string, string[]>; missingDetails: string[];
+    emailConflict: string[] | null; dateConflict: boolean; notStarted: string | null;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [resend, setResend] = useState(false);
   const [done, setDone] = useState<string | null>(null);
@@ -78,7 +86,9 @@ export function WelcomeEmailPanel({ dealId, onClose, onChanged }: {
       const f: Record<number, PolicyForm> = { [i.deal.id]: toForm(i.deal) };
       for (const s of i.siblings) f[s.id] = toForm(s);
       setForms(f);
-      setExtras(new Set(i.siblings.map((s) => s.id)));
+      setFirstName(i.firstName);
+      // One email covers the policies that started on the same day.
+      setExtras(new Set(i.siblings.filter((s) => !s.policy_start_date || !i.deal.policy_start_date || s.policy_start_date === i.deal.policy_start_date).map((s) => s.id)));
     } catch (e) {
       setErr(e instanceof Error ? e.message : "load failed");
     }
@@ -116,11 +126,11 @@ export function WelcomeEmailPanel({ dealId, onClose, onChanged }: {
       const r = await fetch(`/api/reci/deals/${dealId}/welcome`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "preview", dealIds: selected.map((d) => d.id) }),
+        body: JSON.stringify({ action: "preview", dealIds: selected.map((d) => d.id), firstName, covers, existing }),
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-      setPreview({ html: j.html, missing: j.missing, emailConflict: j.emailConflict });
+      setPreview({ html: j.html, missing: j.missing, missingDetails: j.missingDetails, emailConflict: j.emailConflict, dateConflict: j.dateConflict, notStarted: j.notStarted });
       onChanged?.();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "save failed");
@@ -142,7 +152,7 @@ export function WelcomeEmailPanel({ dealId, onClose, onChanged }: {
       const r = await fetch(`/api/reci/deals/${dealId}/welcome`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "send", dealIds: selected.map((d) => d.id), resend }),
+        body: JSON.stringify({ action: "send", dealIds: selected.map((d) => d.id), resend, firstName, covers, existing }),
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
@@ -199,6 +209,33 @@ export function WelcomeEmailPanel({ dealId, onClose, onChanged }: {
 
             <div className="grid max-w-3xl grid-cols-1 gap-3 md:grid-cols-2">
               <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-600">First name, for &quot;Hi ...&quot; *</span>
+                <input value={firstName} onChange={(e) => { setFirstName(e.target.value); setPreview(null); }}
+                  className="w-full rounded border px-2 py-1" />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-slate-600">Existing cover *</span>
+                <select value={existing.choice} onChange={(e) => { setExisting({ ...existing, choice: e.target.value as ExistingCoverChoice }); setPreview(null); }}
+                  className="w-full rounded border bg-white px-2 py-1">
+                  <option value="">Choose</option>
+                  {EXISTING_COVER.map((c) => <option key={c.choice} value={c.choice}>{c.label}</option>)}
+                </select>
+              </label>
+              {(existing.choice === "cancelled" || existing.choice === "client_cancels") && (
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-slate-600">Old insurer *</span>
+                  <input value={existing.insurer} onChange={(e) => { setExisting({ ...existing, insurer: e.target.value }); setPreview(null); }}
+                    className="w-full rounded border px-2 py-1" />
+                </label>
+              )}
+              {existing.choice === "cancelled" && (
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-slate-600">Cancelled from *</span>
+                  <input type="date" value={existing.cancelledFrom} onChange={(e) => { setExisting({ ...existing, cancelledFrom: e.target.value }); setPreview(null); }}
+                    className="w-full rounded border px-2 py-1" />
+                </label>
+              )}
+              <label className="block">
                 <span className="mb-1 block text-xs font-medium text-slate-600">Client email *</span>
                 <input type="email" value={email} onChange={(e) => { setEmail(e.target.value); setPreview(null); }}
                   className="w-full rounded border px-2 py-1" placeholder="client@example.com" />
@@ -213,7 +250,7 @@ export function WelcomeEmailPanel({ dealId, onClose, onChanged }: {
             {info.siblings.length > 0 && (
               <div className="rounded border border-indigo-200 bg-indigo-50 px-3 py-2">
                 <div className="mb-1 font-medium text-indigo-900">
-                  {info.deal.client} has {info.siblings.length} other On Risk NYP {info.siblings.length === 1 ? "policy" : "policies"}. Include in the same email?
+                  {info.deal.client} has {info.siblings.length} other On Risk NYP {info.siblings.length === 1 ? "policy" : "policies"}. Include any that start on the same day.
                 </div>
                 {info.siblings.map((s) => (
                   <label key={s.id} className="mr-4 inline-flex items-center gap-1 text-indigo-900">
@@ -236,6 +273,7 @@ export function WelcomeEmailPanel({ dealId, onClose, onChanged }: {
               <thead className="bg-slate-100 text-[10px] uppercase tracking-wide text-slate-600">
                 <tr>
                   <th className="px-2 py-1 text-left">Provider</th>
+                  <th className="px-2 py-1 text-left">Cover *</th>
                   <th className="px-2 py-1 text-left">Policy number *</th>
                   <th className="px-2 py-1 text-left">Policy start date *</th>
                   <th className="px-2 py-1 text-left">First DD date *</th>
@@ -259,6 +297,10 @@ export function WelcomeEmailPanel({ dealId, onClose, onChanged }: {
                           if (pd.name !== f.provider.trim()) return <div className="mt-0.5 text-[11px] text-slate-500">Email will say &quot;{pd.name}&quot;</div>;
                           return null;
                         })()}
+                      </td>
+                      <td className="px-2 py-1">
+                        <input value={covers[d.id] ?? ""} placeholder="Level term life insurance" onChange={(e) => { setCovers((c) => ({ ...c, [d.id]: e.target.value })); setPreview(null); }}
+                          className="w-full rounded border px-2 py-1" />
                       </td>
                       <td className="px-2 py-1">
                         <input value={f.policy_number} onChange={(e) => setField(d.id, "policy_number", e.target.value)}
@@ -287,6 +329,10 @@ export function WelcomeEmailPanel({ dealId, onClose, onChanged }: {
               <p className="text-red-700">These policies have different emails on file ({preview.emailConflict.join(" / ")}). Save and preview again so they all use the same email(s).</p>
             )}
 
+            {preview && preview.missingDetails.length > 0 && <p className="text-red-700">Missing: {preview.missingDetails.join(", ")}</p>}
+            {preview?.dateConflict && <p className="text-red-700">These policies start on different days, so each one needs its own email. Untick the ones that start on another day.</p>}
+            {preview?.notStarted && <p className="text-amber-800">This cover starts on {formatLongDate(preview.notStarted)}, so it can&apos;t be sent until then.</p>}
+
             {preview?.html && (
               <div>
                 <div className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-500">Preview: exactly what the client will see</div>
@@ -310,7 +356,7 @@ export function WelcomeEmailPanel({ dealId, onClose, onChanged }: {
                 {busy ? "Working…" : "Save and preview"}
               </button>
               <button type="button"
-                disabled={busy || !preview?.html || missingAny || !!notOnRisk || (!!alreadySent && info.live && !resend)}
+                disabled={busy || !preview?.html || missingAny || !!preview.notStarted || !!notOnRisk || (!!alreadySent && info.live && !resend)}
                 onClick={send}
                 title={!preview?.html ? "Save and preview first" : undefined}
                 className="rounded bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-40">
